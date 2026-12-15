@@ -44,12 +44,59 @@ const CONTENT_VARIANTS = {
   exit: { opacity: 0, filter: "blur(4px)", scale: 0.96 },
 };
 
-const EQUALIZER_BARS = [
-  { delay: 0, minH: 4, maxH: 13 },
-  { delay: 0.14, minH: 6, maxH: 15 },
-  { delay: 0.28, minH: 4, maxH: 12 },
-  { delay: 0.1, minH: 5, maxH: 14 },
-];
+function DeployOrbitalSpinner() {
+  return (
+    <div
+      className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center"
+      aria-hidden="true"
+    >
+      {/* Rotating segmented orbital arc + subtle track */}
+      <motion.svg
+        width={18}
+        height={18}
+        viewBox="0 0 18 18"
+        fill="none"
+        className="absolute inset-0"
+        animate={{ rotate: 360 }}
+        transition={{ duration: 0.85, repeat: Infinity, ease: "linear" }}
+      >
+        <circle
+          cx="9"
+          cy="9"
+          r="7"
+          stroke="rgba(56, 189, 248, 0.22)"
+          strokeWidth="2"
+        />
+        <circle
+          cx="9"
+          cy="9"
+          r="7"
+          stroke="#38BDF8"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray="16 28"
+        />
+      </motion.svg>
+
+      {/* Miniature upward deploy arrow with subtle lift pulse */}
+      <motion.svg
+        width={9}
+        height={9}
+        viewBox="0 0 12 12"
+        fill="none"
+        stroke="#38BDF8"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        animate={{ y: [1, -1.5, 1] }}
+        transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+      >
+        <path d="M6 9.5V2.5" />
+        <path d="M3.2 5.2L6 2.5L8.8 5.2" />
+      </motion.svg>
+    </div>
+  );
+}
 
 export interface FluidMorphingIslandProps {
   surface?: IslandSurfaceId;
@@ -102,7 +149,6 @@ export function FluidMorphingIsland({
     [onStateChange],
   );
 
-  // Allow Lab Controls "Jump to State" pills to drive transitions cleanly
   useEffect(() => {
     if (!stateOverride) return;
     if (lastOverrideIdRef.current === stateOverride.id) return;
@@ -116,7 +162,6 @@ export function FluidMorphingIsland({
     return () => window.cancelAnimationFrame(raf);
   }, [stateOverride, transitionTo]);
 
-  // Live telemetry rAF progress while syncing (~1.7s)
   useEffect(() => {
     if (state !== "syncing") return;
     const duration = 1700;
@@ -125,7 +170,6 @@ export function FluidMorphingIsland({
 
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / duration);
-      // Smooth ease-out curve for realistic deploy progress
       const eased = 1 - Math.pow(1 - t, 2.1);
       setProgress(Math.round(eased * 100));
 
@@ -143,7 +187,6 @@ export function FluidMorphingIsland({
     return () => window.cancelAnimationFrame(rafId);
   }, [state, transitionTo]);
 
-  // Auto-return from success to idle after 2.2s
   useEffect(() => {
     if (state !== "success") return;
     const timer = window.setTimeout(() => {
@@ -152,7 +195,6 @@ export function FluidMorphingIsland({
     return () => window.clearTimeout(timer);
   }, [state, transitionTo]);
 
-  // Click outside when in confirm returns smoothly to idle
   useEffect(() => {
     if (state !== "confirm") return;
     const handleOutside = (event: PointerEvent) => {
@@ -171,42 +213,12 @@ export function FluidMorphingIsland({
     }
   };
 
-  const shellDimensions = (() => {
-    switch (state) {
-      case "confirm":
-        return {
-          width: compact ? 286 : 320,
-          borderRadius: 24,
-        };
-      case "syncing":
-        return {
-          width: 244,
-          borderRadius: 24,
-        };
-      case "success":
-        return {
-          width: 204,
-          borderRadius: 24,
-        };
-      case "error":
-        return {
-          width: 262,
-          borderRadius: 24,
-        };
-      case "idle":
-      default:
-        return {
-          width: 204,
-          borderRadius: 24,
-        };
-    }
-  })();
-
   const shellStyle = isPorcelain
     ? {
         backgroundColor: "#FFFFFF",
         color: "#111114",
         border: "1px solid rgba(15, 23, 42, 0.08)",
+        borderRadius: 24,
         boxShadow:
           "inset 0 1px 0 rgba(255,255,255,0.9), 0 20px 44px -12px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06)",
       }
@@ -214,6 +226,7 @@ export function FluidMorphingIsland({
         backgroundColor: "#111114",
         color: "#FFFFFF",
         border: "1px solid rgba(255,255,255,0.08)",
+        borderRadius: 24,
         boxShadow:
           "inset 0 1px 0 rgba(255,255,255,0.14), 0 20px 44px -12px rgba(15, 23, 42, 0.28), 0 4px 12px -2px rgba(15, 23, 42, 0.14)",
       };
@@ -225,10 +238,7 @@ export function FluidMorphingIsland({
       className="relative flex h-full w-full items-center justify-center select-none"
       onKeyDown={handleKeyDown}
     >
-      <div
-        ref={rootRef}
-        className="relative flex items-center justify-center"
-      >
+      <div ref={rootRef} className="relative flex items-center justify-center">
         {/* Celebratory emerald outer halo ring on success */}
         <AnimatePresence>
           {state === "success" && haloId !== null && (
@@ -244,7 +254,7 @@ export function FluidMorphingIsland({
           )}
         </AnimatePresence>
 
-        {/* Continuous Morphing Island Shell */}
+        {/* Continuous Content-Hugging Morphing Island Shell */}
         <motion.div
           layout
           key={`shell-shake-${shakeKey}`}
@@ -283,16 +293,12 @@ export function FluidMorphingIsland({
           }`}
           style={shellStyle}
           animate={{
-            width: shellDimensions.width,
-            borderRadius: shellDimensions.borderRadius,
             x: state === "error" ? [0, -6, 6, -4, 4, 0] : 0,
           }}
           whileHover={state === "idle" ? { scale: 1.025 } : undefined}
           whileTap={state === "idle" ? { scale: 0.96 } : undefined}
           transition={{
             layout: springTransition,
-            width: springTransition,
-            borderRadius: springTransition,
             scale: { type: "spring", stiffness: 500, damping: 28 },
             x:
               state === "error"
@@ -331,40 +337,37 @@ export function FluidMorphingIsland({
                 animate="animate"
                 exit="exit"
                 transition={CONTENT_TRANSITION}
-                className="flex h-[48px] items-center justify-between gap-2.5 px-4"
+                className="flex h-12 items-center gap-2.5 whitespace-nowrap px-4"
               >
-                <div className="flex items-center gap-2">
-                  <span className="relative flex h-2 w-2 items-center justify-center">
-                    <motion.span
-                      className="absolute inline-flex h-full w-full rounded-full bg-[#38BDF8]"
-                      animate={{ scale: [1, 1.9, 1], opacity: [0.75, 0, 0.75] }}
-                      transition={{
-                        duration: 2.2,
-                        repeat: Infinity,
-                        ease: "easeInOut",
-                      }}
-                    />
-                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
-                  </span>
-                  <svg
-                    width={14}
-                    height={14}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#38BDF8"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 16V4m0 0-4 4m4-4 4 4" />
-                    <path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1" />
-                  </svg>
-                  <span className="whitespace-nowrap text-[13.5px] font-medium tracking-[-0.015em]">
-                    Deploy v2.4
-                  </span>
-                </div>
-
+                <span className="relative flex h-2 w-2 items-center justify-center">
+                  <motion.span
+                    className="absolute inline-flex h-full w-full rounded-full bg-[#38BDF8]"
+                    animate={{ scale: [1, 1.9, 1], opacity: [0.75, 0, 0.75] }}
+                    transition={{
+                      duration: 2.2,
+                      repeat: Infinity,
+                      ease: "easeInOut",
+                    }}
+                  />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
+                </span>
+                <svg
+                  width={14}
+                  height={14}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#38BDF8"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                  <path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1" />
+                </svg>
+                <span className="text-[13.5px] font-medium tracking-[-0.015em]">
+                  Deploy v2.4
+                </span>
                 <span
                   className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-medium ${
                     isPorcelain
@@ -385,7 +388,9 @@ export function FluidMorphingIsland({
                 animate="animate"
                 exit="exit"
                 transition={CONTENT_TRANSITION}
-                className="flex flex-col gap-3.5 p-4"
+                className={`flex flex-col gap-3.5 p-4 ${
+                  compact ? "w-[286px]" : "w-[312px]"
+                }`}
               >
                 <div className="space-y-0.5 px-0.5">
                   <div className="text-[14px] font-medium tracking-[-0.015em]">
@@ -444,37 +449,14 @@ export function FluidMorphingIsland({
                 animate="animate"
                 exit="exit"
                 transition={CONTENT_TRANSITION}
-                className="relative flex h-[48px] items-center justify-between gap-3 px-4"
+                className="relative flex h-12 items-center gap-2.5 whitespace-nowrap px-4"
               >
-                <div className="flex items-center gap-2.5">
-                  {/* Live 4-bar equalizer waveform */}
-                  <div
-                    className="flex h-4 items-center gap-[2.5px]"
-                    aria-hidden="true"
-                  >
-                    {EQUALIZER_BARS.map((bar, i) => (
-                      <motion.span
-                        key={i}
-                        className="w-[2.5px] rounded-full bg-[#38BDF8]"
-                        animate={{
-                          height: [bar.minH, bar.maxH, bar.minH],
-                        }}
-                        transition={{
-                          duration: 0.72,
-                          delay: bar.delay,
-                          repeat: Infinity,
-                          ease: "easeInOut",
-                        }}
-                      />
-                    ))}
-                  </div>
-                  <span className="whitespace-nowrap text-[13.5px] font-medium tracking-[-0.015em]">
-                    Deploying...
-                  </span>
-                </div>
-
+                <DeployOrbitalSpinner />
+                <span className="text-[13.5px] font-medium tracking-[-0.015em]">
+                  Deploying...
+                </span>
                 <span
-                  className={`font-mono text-[12px] font-medium tabular-nums ${
+                  className={`min-w-[34px] text-right font-mono text-[12px] font-medium tabular-nums ${
                     isPorcelain ? "text-neutral-500" : "text-white/70"
                   }`}
                 >
@@ -502,7 +484,7 @@ export function FluidMorphingIsland({
                 animate="animate"
                 exit="exit"
                 transition={CONTENT_TRANSITION}
-                className="relative flex h-[48px] items-center justify-center gap-2.5 px-4"
+                className="relative flex h-12 items-center gap-2.5 whitespace-nowrap px-4"
               >
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#22C55E]">
                   <svg
@@ -525,7 +507,7 @@ export function FluidMorphingIsland({
                   </svg>
                 </span>
                 <span
-                  className={`whitespace-nowrap text-[13.5px] font-medium tracking-[-0.015em] ${
+                  className={`text-[13.5px] font-medium tracking-[-0.015em] ${
                     isPorcelain ? "text-emerald-700" : "text-[#86EFAC]"
                   }`}
                 >
@@ -542,7 +524,7 @@ export function FluidMorphingIsland({
                 animate="animate"
                 exit="exit"
                 transition={CONTENT_TRANSITION}
-                className="relative flex h-[48px] items-center justify-between gap-2.5 px-4"
+                className="relative flex h-12 items-center gap-3 whitespace-nowrap px-4"
               >
                 <div className="flex items-center gap-2">
                   <svg
@@ -561,7 +543,7 @@ export function FluidMorphingIsland({
                     <path d="M12 16.5h.01" />
                   </svg>
                   <span
-                    className={`whitespace-nowrap text-[13.5px] font-medium tracking-[-0.015em] ${
+                    className={`text-[13.5px] font-medium tracking-[-0.015em] ${
                       isPorcelain ? "text-rose-600" : "text-rose-300"
                     }`}
                   >

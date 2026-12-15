@@ -45,14 +45,43 @@ interface CardMeta {
   id: string;
   indexLabel: string;
   title: string;
-  dark: boolean;
+  imageSrc: string;
+  fallbackGradient: string;
 }
 
 const INITIAL_CARDS: readonly CardMeta[] = [
-  { id: "polarity", indexLabel: "01 / 04", title: "POLARITY", dark: false },
-  { id: "kinetic", indexLabel: "02 / 04", title: "420 · 22", dark: true },
-  { id: "daylight", indexLabel: "03 / 04", title: "DAYLIGHT", dark: false },
-  { id: "horizon", indexLabel: "04 / 04", title: "HORIZON", dark: true },
+  {
+    id: "streetwear",
+    indexLabel: "01 / 04",
+    title: "STREETWEAR",
+    imageSrc: "/images/04-deck/01.jpg",
+    fallbackGradient:
+      "radial-gradient(circle at 75% 20%, #0D9488 0%, transparent 55%), linear-gradient(155deg, #0F172A 0%, #134E4A 100%)",
+  },
+  {
+    id: "athlete",
+    indexLabel: "02 / 04",
+    title: "ATHLETE",
+    imageSrc: "/images/04-deck/02.jpg",
+    fallbackGradient:
+      "radial-gradient(circle at 25% 20%, #475569 0%, transparent 55%), linear-gradient(155deg, #18181B 0%, #334155 100%)",
+  },
+  {
+    id: "culinary",
+    indexLabel: "03 / 04",
+    title: "CULINARY",
+    imageSrc: "/images/04-deck/03.jpg",
+    fallbackGradient:
+      "radial-gradient(circle at 75% 25%, #9A3412 0%, transparent 55%), linear-gradient(155deg, #1C1917 0%, #431407 100%)",
+  },
+  {
+    id: "editorial",
+    indexLabel: "04 / 04",
+    title: "EDITORIAL",
+    imageSrc: "/images/04-deck/04.jpg",
+    fallbackGradient:
+      "radial-gradient(circle at 70% 25%, #3730A3 0%, transparent 55%), linear-gradient(165deg, #141933 0%, #252C5A 100%)",
+  },
 ];
 
 const CASCADE_ROTATIONS = [0, -2.5, 2.5, -1.5] as const;
@@ -74,202 +103,42 @@ function getSlotPose(depth: number, layoutMode: DeckLayoutId) {
   };
 }
 
-function CardArtwork({ id }: { id: string }) {
-  if (id === "polarity") {
-    return (
-      <div
-        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[23px] p-6"
-        style={{
-          background:
-            "radial-gradient(circle at 80% 18%, #FAD2E1 0%, transparent 52%), radial-gradient(circle at 18% 82%, #FFE0D2 0%, transparent 58%), linear-gradient(145deg, #FFF1EB 0%, #FFE0D2 52%, #FAD2E1 100%)",
-        }}
-      >
-        <div className="flex items-center justify-between text-[11px] font-medium tracking-[0.04em] text-rose-950/60">
-          <span>ORBITAL STUDY</span>
-          <span className="h-2 w-2 rounded-full bg-rose-500/70" />
-        </div>
+function CardArtwork({ card }: { card: CardMeta }) {
+  const [imgFailed, setImgFailed] = useState(false);
 
-        <div className="flex items-center justify-center py-4">
-          <svg
-            width={168}
-            height={168}
-            viewBox="0 0 168 168"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="84"
-              cy="84"
-              r="70"
-              stroke="rgba(136, 19, 55, 0.14)"
-              strokeWidth="1.2"
-            />
-            <circle
-              cx="84"
-              cy="84"
-              r="50"
-              stroke="rgba(136, 19, 55, 0.22)"
-              strokeWidth="1.2"
-              strokeDasharray="3 4"
-            />
-            <circle
-              cx="84"
-              cy="84"
-              r="30"
-              stroke="rgba(136, 19, 55, 0.34)"
-              strokeWidth="1.5"
-            />
-            <circle cx="84" cy="84" r="10" fill="#FB7185" fillOpacity="0.85" />
-            <circle cx="134" cy="84" r="5" fill="#F97316" fillOpacity="0.8" />
-            <circle cx="49" cy="49" r="4" fill="#A855F7" fillOpacity="0.65" />
-          </svg>
-        </div>
-
-        <div className="flex items-center justify-between font-mono text-[11px] font-medium tracking-[0.06em] text-rose-950/65">
-          <span>01 / 04</span>
-          <span>POLARITY</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (id === "kinetic") {
-    return (
-      <div
-        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[23px] p-6"
-        style={{ backgroundColor: "#121216" }}
-      >
-        <div className="flex items-center justify-between text-[11px] font-medium tracking-[0.04em] text-white/50">
-          <span>DAMPED SPRING</span>
-          <span className="h-2 w-2 rounded-full bg-[#38BDF8]" />
-        </div>
-
-        <div className="flex items-center justify-center py-4">
-          <svg
-            width={220}
-            height={140}
-            viewBox="0 0 220 140"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M12 70 H208 M12 30 H208 M12 110 H208 M64 16 V124 M116 16 V124 M168 16 V124"
-              stroke="rgba(255,255,255,0.06)"
-              strokeWidth="1"
-            />
-            <path
-              d="M12 70 H208"
-              stroke="rgba(56, 189, 248, 0.2)"
-              strokeWidth="1"
-              strokeDasharray="3 4"
-            />
-            <path
-              d="M16 112 C34 112, 42 20, 62 20 C80 20, 88 94, 108 94 C126 94, 134 56, 152 56 C168 56, 178 75, 194 71 L208 70"
-              stroke="#38BDF8"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-            <circle cx="62" cy="20" r="3.5" fill="#121216" stroke="#38BDF8" strokeWidth="1.8" />
-            <circle cx="108" cy="94" r="3.5" fill="#121216" stroke="#38BDF8" strokeWidth="1.8" />
-            <circle cx="208" cy="70" r="3" fill="#E0F2FE" />
-          </svg>
-        </div>
-
-        <div className="flex items-center justify-between font-mono text-[11px] font-medium tracking-[0.06em] text-white/55">
-          <span>02 / 04</span>
-          <span>420 · 22</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (id === "daylight") {
-    return (
-      <div
-        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[23px] p-6"
-        style={{
-          background: "linear-gradient(160deg, #F7FCF9 0%, #DCFCE7 100%)",
-        }}
-      >
-        <div className="flex items-center justify-between text-[11px] font-medium tracking-[0.04em] text-emerald-950/55">
-          <span>PALETTE TOKENS</span>
-          <span className="h-2 w-2 rounded-full bg-emerald-500/75" />
-        </div>
-
-        <div className="flex items-center justify-center py-4">
-          <div className="relative flex h-[132px] w-[176px] items-center justify-center">
-            <span
-              className="absolute left-2 top-3 h-20 w-20 rounded-full border border-black/[0.06] shadow-xs"
-              style={{ backgroundColor: "#BEDFFF" }}
-            />
-            <span
-              className="absolute right-3 top-2 h-20 w-20 rounded-full border border-black/[0.06] shadow-xs"
-              style={{ backgroundColor: "#FFE3AF" }}
-            />
-            <span
-              className="absolute bottom-2 left-1/2 h-20 w-20 -translate-x-1/2 rounded-full border border-black/[0.06] shadow-xs"
-              style={{ backgroundColor: "#FFB4F4" }}
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between font-mono text-[11px] font-medium tracking-[0.06em] text-emerald-950/60">
-          <span>03 / 04</span>
-          <span>DAYLIGHT</span>
-        </div>
-      </div>
-    );
-  }
-
-  // Card 4: Horizon
   return (
     <div
-      className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[23px] p-6"
-      style={{
-        background: "linear-gradient(165deg, #141933 0%, #252C5A 100%)",
-      }}
+      className="relative h-full w-full overflow-hidden rounded-[23px]"
+      style={{ background: card.fallbackGradient }}
     >
-      <div className="flex items-center justify-between text-[11px] font-medium tracking-[0.04em] text-indigo-200/55">
-        <span>ZENITH ARC</span>
-        <span className="h-2 w-2 rounded-full bg-indigo-300/80" />
-      </div>
+      {!imgFailed && (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={card.imageSrc}
+          alt={card.title}
+          draggable={false}
+          onError={() => setImgFailed(true)}
+          className="h-full w-full select-none object-cover"
+        />
+      )}
 
-      <div className="flex items-center justify-center py-4">
-        <svg
-          width={216}
-          height={136}
-          viewBox="0 0 216 136"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M16 108 A 92 92 0 0 1 200 108"
-            stroke="rgba(165, 180, 252, 0.25)"
-            strokeWidth="1.2"
-          />
-          <path
-            d="M36 108 A 72 72 0 0 1 180 108"
-            stroke="#A5B4FC"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-          <line
-            x1="12"
-            y1="108"
-            x2="204"
-            y2="108"
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth="1.2"
-            strokeLinecap="round"
-          />
-          <circle cx="108" cy="36" r="5.5" fill="#E0E7FF" />
-          <circle cx="108" cy="36" r="13" fill="rgba(165, 180, 252, 0.2)" />
-        </svg>
-      </div>
+      {/* Refined dark bottom gradient scrim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
+      />
 
-      <div className="flex items-center justify-between font-mono text-[11px] font-medium tracking-[0.06em] text-indigo-100/65">
-        <span>04 / 04</span>
-        <span>HORIZON</span>
+      {/* Crisp 1px inner edge rim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-[23px]"
+        style={{ boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.18)" }}
+      />
+
+      {/* Minimal editorial bottom corner typography */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between px-5 pb-4 font-mono text-[11px] font-medium tracking-[0.08em] text-white/90">
+        <span className="tabular-nums text-white/75">{card.indexLabel}</span>
+        <span>{card.title}</span>
       </div>
     </div>
   );
@@ -286,7 +155,10 @@ interface DeckCardItemProps {
   dragRotate: MotionValue<number>;
   dragProgress: MotionValue<number>;
   isFlinging: boolean;
-  onDragEnd: (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => void;
+  onDragEnd: (
+    _event: MouseEvent | TouchEvent | PointerEvent,
+    info: PanInfo,
+  ) => void;
 }
 
 function DeckCardItem({
@@ -306,7 +178,6 @@ function DeckCardItem({
   const pose = getSlotPose(depth, layoutMode);
   const prevPose = getSlotPose(Math.max(0, depth - 1), layoutMode);
 
-  // Underlying cards rise and scale forward in real time as the top card peels away
   const liveX = useTransform(dragProgress, [0, 1], [pose.x, prevPose.x]);
   const liveY = useTransform(dragProgress, [0, 1], [pose.y, prevPose.y]);
   const liveScale = useTransform(
@@ -320,7 +191,6 @@ function DeckCardItem({
     [pose.rotate, prevPose.rotate],
   );
 
-  // Subtle resting 3D pointer tilt on the top card
   const tiltXRaw = useMotionValue(0);
   const tiltYRaw = useMotionValue(0);
   const tiltX = useSpring(tiltXRaw, { stiffness: 280, damping: 24 });
@@ -340,15 +210,9 @@ function DeckCardItem({
     tiltYRaw.set(0);
   };
 
-  const borderColor = card.dark
-    ? "rgba(255, 255, 255, 0.12)"
-    : "rgba(15, 23, 42, 0.08)";
-  const topHighlight = card.dark
-    ? "inset 0 1px 0 rgba(255,255,255,0.14)"
-    : "inset 0 1px 0 rgba(255,255,255,0.85)";
   const cardShadow = isTop
-    ? `${topHighlight}, 0 24px 48px -16px rgba(15, 23, 42, 0.20), 0 6px 14px -4px rgba(15, 23, 42, 0.08)`
-    : `${topHighlight}, 0 14px 28px -14px rgba(15, 23, 42, 0.14)`;
+    ? "0 24px 48px -16px rgba(15, 23, 42, 0.28), 0 6px 14px -4px rgba(15, 23, 42, 0.12)"
+    : "0 14px 28px -14px rgba(15, 23, 42, 0.18)";
 
   if (isTop) {
     return (
@@ -370,7 +234,7 @@ function DeckCardItem({
           rotateX: tiltX,
           rotateY: tiltY,
           transformStyle: "preserve-3d",
-          border: `1px solid ${borderColor}`,
+          border: "1px solid rgba(15, 23, 42, 0.12)",
           boxShadow: cardShadow,
         }}
         initial={false}
@@ -380,7 +244,7 @@ function DeckCardItem({
         }}
         transition={springTransition}
       >
-        <CardArtwork id={card.id} />
+        <CardArtwork card={card} />
       </motion.div>
     );
   }
@@ -395,7 +259,7 @@ function DeckCardItem({
         y: liveY,
         scale: liveScale,
         rotate: liveRotate,
-        border: `1px solid ${borderColor}`,
+        border: "1px solid rgba(15, 23, 42, 0.12)",
         boxShadow: cardShadow,
       }}
       initial={false}
@@ -404,7 +268,7 @@ function DeckCardItem({
       }}
       transition={springTransition}
     >
-      <CardArtwork id={card.id} />
+      <CardArtwork card={card} />
     </motion.div>
   );
 }
@@ -499,10 +363,7 @@ export function TactileCardDeck({
   }, [isFlinging, dragX, dragY, springTransition]);
 
   const handleDragEnd = useCallback(
-    (
-      _event: MouseEvent | TouchEvent | PointerEvent,
-      info: PanInfo,
-    ) => {
+    (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
       if (Math.abs(info.offset.x) > 105 || Math.abs(info.velocity.x) > 480) {
         const dir: 1 | -1 =
           (info.offset.x !== 0 ? info.offset.x : info.velocity.x) >= 0 ? 1 : -1;

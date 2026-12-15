@@ -62,7 +62,7 @@ export default function FluidMorphingIslandExperiment({
 
       {isLab && (
         <>
-          <p className="pointer-events-none fixed bottom-5 left-5 z-30 hidden text-[12px] font-medium tracking-[-0.01em] text-neutral-500/80 sm:block">
+          <p className="pointer-events-none fixed bottom-5 left-16 z-30 hidden text-[12px] font-medium tracking-[-0.01em] text-neutral-500/80 sm:block">
             Click pill to deploy · Watch layout morph
           </p>
 

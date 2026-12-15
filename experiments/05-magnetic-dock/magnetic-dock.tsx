@@ -47,22 +47,61 @@ export const DOCK_SPRINGS: Record<
 interface DockTileSpec {
   id: string;
   label: string;
-  bg: string;
-  fg: string;
+  topBg: string;
+  baseBg: string;
+  bottomBg: string;
+  bounceTint: string;
   darkTile?: boolean;
 }
 
 const TOOL_TILES: readonly DockTileSpec[] = [
-  { id: "canvas", label: "Canvas", bg: "#BEDFFF", fg: "#0F3566" },
-  { id: "components", label: "Components", bg: "#DDD6FE", fg: "#4338CA" },
-  { id: "motion", label: "Motion", bg: "#FFE3AF", fg: "#78350F" },
-  { id: "tokens", label: "Tokens", bg: "#FFB4F4", fg: "#701A75" },
-  { id: "preview", label: "Preview", bg: "#BBF7D0", fg: "#14532D" },
+  {
+    id: "canvas",
+    label: "Canvas",
+    topBg: "#D6EAFF",
+    baseBg: "#BEDFFF",
+    bottomBg: "#A4D0FE",
+    bounceTint: "59, 130, 246",
+  },
+  {
+    id: "components",
+    label: "Components",
+    topBg: "#EAE5FF",
+    baseBg: "#DDD6FE",
+    bottomBg: "#C9BEFD",
+    bounceTint: "99, 102, 241",
+  },
+  {
+    id: "motion",
+    label: "Motion",
+    topBg: "#FFF0D1",
+    baseBg: "#FFE3AF",
+    bottomBg: "#FCD48B",
+    bounceTint: "217, 119, 6",
+  },
+  {
+    id: "tokens",
+    label: "Tokens",
+    topBg: "#FFD4F9",
+    baseBg: "#FFB4F4",
+    bottomBg: "#FC97EE",
+    bounceTint: "192, 38, 211",
+  },
+  {
+    id: "preview",
+    label: "Preview",
+    topBg: "#D9FCE5",
+    baseBg: "#BBF7D0",
+    bottomBg: "#9AF0B9",
+    bounceTint: "22, 163, 74",
+  },
   {
     id: "terminal",
     label: "Terminal",
-    bg: "#18181B",
-    fg: "#FAFAFA",
+    topBg: "#27272C",
+    baseBg: "#18181B",
+    bottomBg: "#101013",
+    bounceTint: "15, 23, 42",
     darkTile: true,
   },
 ];
@@ -70,141 +109,11 @@ const TOOL_TILES: readonly DockTileSpec[] = [
 const UTILITY_TILE: DockTileSpec = {
   id: "archive",
   label: "Archive",
-  bg: "#E7E5E4",
-  fg: "#44403C",
+  topBg: "#F3F2F1",
+  baseBg: "#E7E5E4",
+  bottomBg: "#D8D5D2",
+  bounceTint: "87, 83, 78",
 };
-
-function DockIconGlyph({ id }: { id: string }) {
-  switch (id) {
-    case "canvas":
-      return (
-        <svg
-          width={22}
-          height={22}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 3 3.5 7.5 12 12l8.5-4.5L12 3Z" />
-          <path d="M3.5 12 12 16.5l8.5-4.5" />
-          <path d="M3.5 16.5 12 21l8.5-4.5" />
-        </svg>
-      );
-    case "components":
-      return (
-        <svg
-          width={21}
-          height={21}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="4" y="4" width="6.5" height="6.5" rx="1.8" />
-          <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8" />
-          <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" />
-          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8" />
-        </svg>
-      );
-    case "motion":
-      return (
-        <svg
-          width={22}
-          height={22}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M4 18C9 18 9 6 14 6c2.8 0 3.8 4 6 4" />
-          <circle cx="14" cy="6" r="1.5" fill="currentColor" />
-          <circle cx="4" cy="18" r="1.5" fill="currentColor" />
-        </svg>
-      );
-    case "tokens":
-      return (
-        <svg
-          width={21}
-          height={21}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="8.5" />
-          <circle cx="9.5" cy="9.5" r="1.2" fill="currentColor" />
-          <circle cx="14.5" cy="9.5" r="1.2" fill="currentColor" />
-          <circle cx="9.5" cy="14.5" r="1.2" fill="currentColor" />
-          <circle cx="14.5" cy="14.5" r="1.2" fill="currentColor" />
-        </svg>
-      );
-    case "preview":
-      return (
-        <svg
-          width={21}
-          height={21}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M7.5 5.8v12.4a1 1 0 0 0 1.54.84l9.6-6.2a1 1 0 0 0 0-1.68l-9.6-6.2a1 1 0 0 0-1.54.84Z" />
-        </svg>
-      );
-    case "terminal":
-      return (
-        <svg
-          width={21}
-          height={21}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m6.5 8.5 4 3.5-4 3.5" />
-          <path d="M12.5 15.5h5" />
-        </svg>
-      );
-    case "archive":
-    default:
-      return (
-        <svg
-          width={21}
-          height={21}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="3.5" y="4.5" width="17" height="4" rx="1.4" />
-          <path d="M5.5 8.5V17.5a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5" />
-          <path d="M10 13h4" />
-        </svg>
-      );
-  }
-}
 
 const BASE_SIZE = 46;
 
@@ -240,15 +149,35 @@ function DockItem({
     return Math.exp(-(dist * dist) / (2 * sigma * sigma));
   });
 
-  const rawSize = useTransform(
-    proximity,
-    (f) => BASE_SIZE + f * (BASE_SIZE * magScale - BASE_SIZE),
+  const elevation = useSpring(proximity, springConfig);
+  const size = useTransform(
+    elevation,
+    (e) => BASE_SIZE + e * (BASE_SIZE * magScale - BASE_SIZE),
   );
-  const rawLiftY = useTransform(proximity, (f) => -8 * f);
+  const liftY = useTransform(elevation, (e) => -12 * e);
 
-  const size = useSpring(rawSize, springConfig);
-  const liftY = useSpring(rawLiftY, springConfig);
-  const glyphScale = useTransform(size, [BASE_SIZE, BASE_SIZE * magScale], [1, 1.32]);
+  // Zero-rerender dynamic proximity elevation shadow + subtle colored bounce tint
+  const dynamicBoxShadow = useTransform(elevation, (e) => {
+    const topHighlight = tile.darkTile
+      ? "inset 0 1px 0.75px rgba(255, 255, 255, 0.22)"
+      : "inset 0 1px 0.75px rgba(255, 255, 255, 0.72)";
+    const bottomLip = "inset 0 -2px 3px rgba(15, 23, 42, 0.10)";
+
+    const y1 = (2 + e * 16).toFixed(1);
+    const b1 = (4 + e * 24).toFixed(1);
+    const s1 = (-1 - e * 7).toFixed(1);
+    const a1 = (0.12 + e * 0.12).toFixed(3);
+
+    const y2 = (1 + e * 5).toFixed(1);
+    const b2 = (2 + e * 10).toFixed(1);
+    const s2 = (0 - e * 4).toFixed(1);
+    const a2 = (0.06 + e * 0.06).toFixed(3);
+
+    const tintAlpha = (e * (tile.darkTile ? 0.18 : 0.22)).toFixed(3);
+    const tintShadow = `0 ${(6 + e * 8).toFixed(1)}px ${(14 + e * 10).toFixed(1)}px -6px rgba(${tile.bounceTint}, ${tintAlpha})`;
+
+    return `${topHighlight}, ${bottomLip}, 0 ${y1}px ${b1}px ${s1}px rgba(15, 23, 42, ${a1}), 0 ${y2}px ${b2}px ${s2}px rgba(15, 23, 42, ${a2}), ${tintShadow}`;
+  });
 
   const bounceY = useMotionValue(0);
 
@@ -262,33 +191,40 @@ function DockItem({
   };
 
   const dotColor = isObsidian
-    ? "rgba(255, 255, 255, 0.85)"
+    ? "rgba(255, 255, 255, 0.88)"
     : "rgba(15, 23, 42, 0.78)";
 
   return (
     <div className="relative flex flex-col items-center">
-      {/* Floating glass tooltip 12px above magnified icon */}
+      {/* Floating glass tooltip above magnified icon */}
       <AnimatePresence>
         {hovered && (
           <motion.div
             key={`tip-${tile.id}`}
             aria-hidden="true"
             style={{ y: liftY }}
-            className="pointer-events-none absolute -top-10 left-1/2 z-30 -translate-x-1/2"
+            className="pointer-events-none absolute -top-11 left-1/2 z-30 -translate-x-1/2"
           >
-            <motion.span
+            <motion.div
               initial={{ opacity: 0, y: 6, scale: 0.92 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.92 }}
               transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-              className={`block whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-medium tracking-[-0.01em] backdrop-blur-md ${
+              className={`relative whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-medium tracking-[-0.01em] backdrop-blur-md ${
                 isObsidian
-                  ? "border-white/10 bg-[#1A1A20]/90 text-white/95 shadow-[0_8px_20px_-6px_rgba(0,0,0,0.45)]"
-                  : "border-black/[0.06] bg-white/92 text-neutral-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.16)]"
+                  ? "border-white/12 bg-[#1A1A20]/92 text-white/95 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.5)]"
+                  : "border-black/[0.07] bg-white/94 text-neutral-800 shadow-[0_10px_24px_-6px_rgba(15,23,42,0.18)]"
               }`}
             >
-              {tile.label}
-            </motion.span>
+              <span>{tile.label}</span>
+              <span
+                className={`absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r ${
+                  isObsidian
+                    ? "border-white/12 bg-[#1A1A20]/92"
+                    : "border-black/[0.07] bg-white/94"
+                }`}
+              />
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -310,28 +246,26 @@ function DockItem({
           height: size,
           y: liftY,
         }}
-        className="relative flex shrink-0 cursor-pointer items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50 rounded-[14px]"
+        className="relative flex shrink-0 cursor-pointer items-center justify-center rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
       >
         <motion.span
           style={{
             y: bounceY,
-            backgroundColor: tile.bg,
-            color: tile.fg,
-            boxShadow: tile.darkTile
-              ? "inset 0 1px 0 rgba(255,255,255,0.16), 0 4px 10px -4px rgba(15, 23, 42, 0.30)"
-              : "inset 0 1px 0 rgba(255,255,255,0.65), 0 4px 10px -4px rgba(15, 23, 42, 0.10)",
+            background: `linear-gradient(180deg, ${tile.topBg} 0%, ${tile.baseBg} 52%, ${tile.bottomBg} 100%)`,
+            boxShadow: dynamicBoxShadow,
             border: tile.darkTile
               ? "1px solid rgba(255, 255, 255, 0.14)"
-              : "1px solid rgba(15, 23, 42, 0.06)",
+              : "1px solid rgba(15, 23, 42, 0.08)",
           }}
           className="flex h-full w-full items-center justify-center rounded-[14px]"
         >
-          <motion.span
-            style={{ scale: glyphScale }}
-            className="flex items-center justify-center"
-          >
-            <DockIconGlyph id={tile.id} />
-          </motion.span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={`/icons/05-magnetic-dock/${tile.id}.svg`}
+            alt=""
+            draggable={false}
+            className="pointer-events-none h-[48%] w-[48%] select-none"
+          />
         </motion.span>
       </motion.button>
 
@@ -370,16 +304,18 @@ export function MagneticDock({
 
   const trayStyle = isObsidian
     ? {
-        backgroundColor: "rgba(20, 20, 24, 0.86)",
-        border: "1px solid rgba(255, 255, 255, 0.1)",
+        background:
+          "linear-gradient(180deg, rgba(28, 28, 34, 0.88) 0%, rgba(18, 18, 22, 0.90) 100%)",
+        border: "1px solid rgba(255, 255, 255, 0.11)",
         boxShadow:
-          "inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 20px 44px -12px rgba(15, 23, 42, 0.30), 0 4px 12px -2px rgba(15, 23, 42, 0.16)",
+          "inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 24px 52px -12px rgba(15, 23, 42, 0.34), 0 6px 16px -4px rgba(15, 23, 42, 0.18)",
       }
     : {
-        backgroundColor: "rgba(255, 255, 255, 0.82)",
+        background:
+          "linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(249, 250, 252, 0.80) 100%)",
         border: "1px solid rgba(15, 23, 42, 0.08)",
         boxShadow:
-          "inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 18px 40px -12px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06)",
+          "inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.04), 0 24px 52px -14px rgba(15, 23, 42, 0.18), 0 6px 16px -4px rgba(15, 23, 42, 0.07)",
       };
 
   const dividerColor = isObsidian
