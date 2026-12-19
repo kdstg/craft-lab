@@ -111,12 +111,16 @@ interface ToastItem {
   dotColor: string;
 }
 
+export type FabSurfaceId = "alabaster" | "obsidian";
+
 export interface RadialOrbitalFABProps {
   arcPreset?: ArcPresetId;
   springPreset?: SpringPresetId;
   triggerMode?: TriggerMode;
   radius?: number;
   compactToast?: boolean;
+  surface?: FabSurfaceId;
+  centerInFrame?: boolean;
 }
 
 function CheckMorphIcon() {
@@ -175,6 +179,8 @@ export function RadialOrbitalFAB({
   triggerMode = "click",
   radius = 90,
   compactToast = false,
+  surface = "alabaster",
+  centerInFrame = false,
 }: RadialOrbitalFABProps) {
   const [open, setOpen] = useState(false);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -193,6 +199,11 @@ export function RadialOrbitalFAB({
   const toastTimerRef = useRef<number | null>(null);
 
   const preset = ARC_PRESETS[arcPreset];
+  const isObsidian = surface === "obsidian";
+  const effectiveOffset =
+    centerInFrame && arcPreset === "90"
+      ? { x: Math.round(radius / 2), y: Math.round(radius / 2) }
+      : preset.offset;
   const spring = SPRING_PRESETS[springPreset].transition;
   const angles = preset.angles;
 
@@ -277,16 +288,17 @@ export function RadialOrbitalFAB({
       }, 1050);
 
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      const toastColor = isObsidian ? sat.fill : sat.stroke;
       setToast({
         id,
         message: sat.toast,
-        dotColor: sat.stroke,
+        dotColor: toastColor,
       });
       toastTimerRef.current = window.setTimeout(() => {
         setToast(null);
       }, 1800);
     },
-    [closeMenu],
+    [closeMenu, isObsidian],
   );
 
   const handleFabClick = () => {
@@ -366,7 +378,7 @@ export function RadialOrbitalFAB({
         className="relative flex items-center justify-center"
       >
         <motion.div
-          animate={{ x: preset.offset.x, y: preset.offset.y }}
+          animate={{ x: effectiveOffset.x, y: effectiveOffset.y }}
           transition={spring}
           className="relative flex items-center justify-center"
         >
@@ -542,13 +554,24 @@ export function RadialOrbitalFAB({
                 transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
               >
                 <span
-                  className="block -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium tracking-[-0.01em] text-neutral-800 backdrop-blur-sm"
-                  style={{
-                    backgroundColor: "rgba(255, 255, 255, 0.92)",
-                    boxShadow:
-                      "0 6px 18px -6px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.06)",
-                    border: "1px solid rgba(15, 23, 42, 0.05)",
-                  }}
+                  className={`block -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium tracking-[-0.01em] backdrop-blur-sm ${
+                    isObsidian ? "text-neutral-100" : "text-neutral-900"
+                  }`}
+                  style={
+                    isObsidian
+                      ? {
+                          backgroundColor: "rgba(20, 22, 28, 0.94)",
+                          boxShadow:
+                            "inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px -6px rgba(15, 23, 42, 0.28)",
+                          border: "1px solid rgba(255, 255, 255, 0.18)",
+                        }
+                      : {
+                          backgroundColor: "rgba(255, 255, 255, 0.96)",
+                          boxShadow:
+                            "0 8px 20px -6px rgba(15, 23, 42, 0.18), 0 1px 3px rgba(15, 23, 42, 0.08)",
+                          border: "1px solid rgba(15, 23, 42, 0.12)",
+                        }
+                  }
                 >
                   {activeLabelData.label}
                 </span>
@@ -565,12 +588,24 @@ export function RadialOrbitalFAB({
             aria-expanded={open}
             onClick={handleFabClick}
             onPointerEnter={handleFabPointerEnter}
-            className="relative z-20 flex h-[88px] w-[88px] cursor-pointer items-center justify-center rounded-full bg-white outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/25"
-            style={{
-              boxShadow:
-                "0 14px 34px -10px rgba(15, 23, 42, 0.14), 0 3px 10px -2px rgba(15, 23, 42, 0.06)",
-              border: "1px solid rgba(15, 23, 42, 0.04)",
-            }}
+            className={`relative z-20 flex h-[88px] w-[88px] cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 ${
+              isObsidian
+                ? "bg-[#111114] focus-visible:ring-white/35"
+                : "bg-white focus-visible:ring-neutral-900/25"
+            }`}
+            style={
+              isObsidian
+                ? {
+                    boxShadow:
+                      "inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 16px 36px -10px rgba(15, 23, 42, 0.28), 0 4px 12px -2px rgba(15, 23, 42, 0.14)",
+                    border: "1px solid rgba(255, 255, 255, 0.16)",
+                  }
+                : {
+                    boxShadow:
+                      "inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 14px 34px -10px rgba(15, 23, 42, 0.18), 0 3px 10px -2px rgba(15, 23, 42, 0.08)",
+                    border: "1px solid rgba(15, 23, 42, 0.10)",
+                  }
+            }
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.91 }}
             transition={{
@@ -585,7 +620,9 @@ export function RadialOrbitalFAB({
                 <motion.span
                   key={`check-${confirmedSat.id}`}
                   className="flex items-center justify-center"
-                  style={{ color: confirmedSat.stroke }}
+                  style={{
+                    color: isObsidian ? confirmedSat.fill : confirmedSat.stroke,
+                  }}
                   initial={{ scale: 0.65, opacity: 0, rotate: -14 }}
                   animate={{ scale: 1, opacity: 1, rotate: 0 }}
                   exit={{ scale: 0.7, opacity: 0, rotate: 12 }}
@@ -621,6 +658,11 @@ export function RadialOrbitalFAB({
                     width={30}
                     height={30}
                     draggable={false}
+                    style={
+                      isObsidian
+                        ? { filter: "invert(1) brightness(1.06)" }
+                        : undefined
+                    }
                     className="pointer-events-none h-[30px] w-[30px] select-none"
                   />
                 </motion.div>
@@ -646,13 +688,24 @@ export function RadialOrbitalFAB({
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           >
             <div
-              className="flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12px] font-medium tracking-[-0.01em] text-neutral-700 backdrop-blur-md"
-              style={{
-                backgroundColor: "rgba(255, 255, 255, 0.88)",
-                boxShadow:
-                  "0 8px 20px -6px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.04)",
-                border: "1px solid rgba(15, 23, 42, 0.06)",
-              }}
+              className={`flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12px] font-medium tracking-[-0.01em] backdrop-blur-md ${
+                isObsidian ? "text-neutral-100" : "text-neutral-900"
+              }`}
+              style={
+                isObsidian
+                  ? {
+                      backgroundColor: "rgba(20, 22, 28, 0.94)",
+                      boxShadow:
+                        "inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 24px -6px rgba(15, 23, 42, 0.28)",
+                      border: "1px solid rgba(255, 255, 255, 0.16)",
+                    }
+                  : {
+                      backgroundColor: "rgba(255, 255, 255, 0.94)",
+                      boxShadow:
+                        "0 8px 20px -6px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.06)",
+                      border: "1px solid rgba(15, 23, 42, 0.12)",
+                    }
+              }
             >
               <span
                 className="h-1.5 w-1.5 rounded-full"

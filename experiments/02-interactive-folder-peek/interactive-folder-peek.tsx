@@ -9,7 +9,12 @@ import {
 } from "react";
 import { AnimatePresence, motion, type Transition } from "motion/react";
 
-export type FolderFinishId = "sky" | "graphite" | "apricot" | "sage";
+export type FolderFinishId =
+  | "sky"
+  | "graphite"
+  | "apricot"
+  | "sage"
+  | "alabaster";
 export type FolderSpringId = "bouncy" | "snappy";
 
 export const FOLDER_FINISHES: Record<
@@ -21,6 +26,7 @@ export const FOLDER_FINISHES: Record<
     flapTop: string;
     flapBottom: string;
     rim: string;
+    border: string;
     labelColor: string;
     sublabelColor: string;
   }
@@ -31,9 +37,10 @@ export const FOLDER_FINISHES: Record<
     backplate: "#55A8F2",
     flapTop: "#89CCFD",
     flapBottom: "#55A8F2",
-    rim: "rgba(255, 255, 255, 0.48)",
-    labelColor: "rgba(12, 46, 82, 0.78)",
-    sublabelColor: "rgba(12, 46, 82, 0.56)",
+    rim: "rgba(255, 255, 255, 0.56)",
+    border: "rgba(15, 23, 42, 0.10)",
+    labelColor: "#082442",
+    sublabelColor: "#0D345C",
   },
   graphite: {
     label: "Graphite",
@@ -41,9 +48,10 @@ export const FOLDER_FINISHES: Record<
     backplate: "#18181B",
     flapTop: "#323238",
     flapBottom: "#18181B",
-    rim: "rgba(255, 255, 255, 0.20)",
-    labelColor: "rgba(255, 255, 255, 0.82)",
-    sublabelColor: "rgba(255, 255, 255, 0.50)",
+    rim: "rgba(255, 255, 255, 0.24)",
+    border: "rgba(255, 255, 255, 0.16)",
+    labelColor: "#FAFAFA",
+    sublabelColor: "#B4B6C2",
   },
   apricot: {
     label: "Apricot",
@@ -51,9 +59,10 @@ export const FOLDER_FINISHES: Record<
     backplate: "#F59E0B",
     flapTop: "#FCD09B",
     flapBottom: "#F59E0B",
-    rim: "rgba(255, 255, 255, 0.46)",
-    labelColor: "rgba(104, 52, 8, 0.82)",
-    sublabelColor: "rgba(104, 52, 8, 0.56)",
+    rim: "rgba(255, 255, 255, 0.52)",
+    border: "rgba(120, 53, 15, 0.14)",
+    labelColor: "#451A03",
+    sublabelColor: "#632908",
   },
   sage: {
     label: "Sage",
@@ -61,9 +70,21 @@ export const FOLDER_FINISHES: Record<
     backplate: "#34D399",
     flapTop: "#9CF3BE",
     flapBottom: "#34D399",
-    rim: "rgba(255, 255, 255, 0.46)",
-    labelColor: "rgba(13, 68, 43, 0.82)",
-    sublabelColor: "rgba(13, 68, 43, 0.56)",
+    rim: "rgba(255, 255, 255, 0.52)",
+    border: "rgba(6, 78, 59, 0.14)",
+    labelColor: "#052E16",
+    sublabelColor: "#0A4624",
+  },
+  alabaster: {
+    label: "Alabaster",
+    swatch: "#F8FAFC",
+    backplate: "#CBD5E1",
+    flapTop: "#FFFFFF",
+    flapBottom: "#E2E8F0",
+    rim: "rgba(255, 255, 255, 0.96)",
+    border: "rgba(15, 23, 42, 0.14)",
+    labelColor: "#0F172A",
+    sublabelColor: "#334155",
   },
 };
 
@@ -265,7 +286,9 @@ export function InteractiveFolderPeek({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={() => setSelectedCard(null)}
-            className="absolute inset-0 z-40 bg-[#F3F4F7]/65 backdrop-blur-[2px]"
+            className={`absolute inset-0 z-40 backdrop-blur-[2px] ${
+              finish === "alabaster" ? "bg-[#0C0D12]/60" : "bg-[#F3F4F7]/55"
+            }`}
           />
         )}
       </AnimatePresence>
@@ -418,7 +441,7 @@ export function InteractiveFolderPeek({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.9 }}
                       transition={{ duration: 0.14 }}
-                      className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-black/[0.06] bg-white/95 px-2.5 py-0.5 font-mono text-[10px] font-medium tracking-[0.02em] text-neutral-800 shadow-[0_6px_14px_-4px_rgba(15,23,42,0.16)]"
+                      className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-black/[0.12] bg-white/96 px-2.5 py-0.5 font-mono text-[10px] font-medium tracking-[0.02em] text-neutral-900 shadow-[0_6px_14px_-4px_rgba(15,23,42,0.18)]"
                     >
                       {card.filename}
                     </motion.span>
@@ -447,7 +470,8 @@ export function InteractiveFolderPeek({
               transformOrigin: "bottom center",
               backfaceVisibility: "hidden",
               background: `linear-gradient(180deg, ${palette.flapTop} 0%, ${palette.flapBottom} 100%)`,
-              boxShadow: `inset 0 1px 0 ${palette.rim}, 0 12px 26px -12px rgba(15, 23, 42, 0.22)`,
+              border: `1px solid ${palette.border}`,
+              boxShadow: `inset 0 1px 0 ${palette.rim}, 0 14px 28px -12px rgba(15, 23, 42, 0.24)`,
             }}
             animate={{
               rotateX: flapRotateX,
@@ -455,82 +479,82 @@ export function InteractiveFolderPeek({
             transition={isFlapReturning ? FLAP_CLOSE_SPRING : FLAP_OPEN_SPRING}
           >
             <span
-              className="text-[12.5px] font-medium tracking-[-0.015em]"
+              className="text-[11px] font-medium leading-tight tracking-[-0.01em]"
               style={{ color: palette.labelColor }}
             >
               Craft Assets
             </span>
             <span
-              className="font-mono text-[10.5px] tabular-nums"
+              className="mt-0.5 font-mono text-[10px] leading-tight tabular-nums"
               style={{ color: palette.sublabelColor }}
             >
               3 items
             </span>
           </motion.button>
         </div>
-
-        {/* Elevated Floating Card Inspection Modal (z-50) */}
-        <AnimatePresence>
-          {selectedCard !== null && (
-            <motion.div
-              key={`inspect-${CARDS[selectedCard].id}`}
-              initial={{ opacity: 0, scale: 0.72, y: -64 }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                y: compact ? -34 : -42,
-              }}
-              exit={{ opacity: 0, scale: 0.72, y: -74 }}
-              transition={cardSpring}
-              onClick={(e) => e.stopPropagation()}
-              className="absolute left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2"
-            >
-              <div
-                className={`overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-2 shadow-[0_28px_60px_-14px_rgba(15,23,42,0.32)] ${
-                  compact ? "w-[186px]" : "w-[236px]"
-                }`}
-              >
-                <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-black/[0.04]">
-                  <EditorialCardPhoto
-                    card={CARDS[selectedCard]}
-                    showCaption={false}
-                  />
-                </div>
-                <div className="flex items-center justify-between px-1.5 pb-1 pt-2.5">
-                  <div>
-                    <div className="font-mono text-[11.5px] font-medium tracking-[0.02em] text-neutral-900">
-                      {CARDS[selectedCard].filename}
-                    </div>
-                    <div className="text-[11px] text-neutral-500">
-                      {CARDS[selectedCard].tag}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCard(null)}
-                    className="flex cursor-pointer items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 transition-colors hover:bg-emerald-100"
-                  >
-                    <svg
-                      width={10}
-                      height={10}
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2.6}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M5 13l4 4L19 7" />
-                    </svg>
-                    <span>Selected</span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
+
+      {/* Elevated Floating Card Inspection Modal (z-50, sibling above z-40 backdrop) */}
+      <AnimatePresence>
+        {selectedCard !== null && (
+          <motion.div
+            key={`inspect-${CARDS[selectedCard].id}`}
+            initial={{ opacity: 0, scale: 0.72, y: -44 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              y: compact ? -14 : -20,
+            }}
+            exit={{ opacity: 0, scale: 0.72, y: -54 }}
+            transition={cardSpring}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2"
+          >
+            <div
+              className={`overflow-hidden rounded-2xl border border-black/[0.12] bg-white p-2 shadow-[0_28px_60px_-14px_rgba(15,23,42,0.34)] ${
+                compact ? "w-[186px]" : "w-[236px]"
+              }`}
+            >
+              <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-black/[0.06]">
+                <EditorialCardPhoto
+                  card={CARDS[selectedCard]}
+                  showCaption={false}
+                />
+              </div>
+              <div className="flex items-center justify-between px-1.5 pb-1 pt-2.5">
+                <div>
+                  <div className="font-mono text-[11.5px] font-medium tracking-[0.02em] text-neutral-900">
+                    {CARDS[selectedCard].filename}
+                  </div>
+                  <div className="text-[11px] text-neutral-600">
+                    {CARDS[selectedCard].tag}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCard(null)}
+                  className="flex cursor-pointer items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-800 transition-colors hover:bg-emerald-100"
+                >
+                  <svg
+                    width={10}
+                    height={10}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2.6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span>Selected</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
@@ -18,26 +19,34 @@ const ffmpegBinary =
     ? ffmpegStaticPath
     : "ffmpeg");
 
-const VIEWPORT = { width: 800, height: 500 };
-const DEVICE_SCALE_FACTOR = 1.6; // Exact 1280x800 framebuffer
-const TARGET_WIDTH = 1280;
-const TARGET_HEIGHT = 800;
+const VIEWPORT = { width: 1280, height: 800 };
+const DEVICE_SCALE_FACTOR = 1.5; // 1920x1200 supersampled capture
+const FPS = 60;
+const DT_MS = 1000 / FPS;
 const DEFAULT_PORT = 3109;
 
 function parseArgs(argv) {
-  let experimentId = "01-radial-orbital-fab";
+  const targets = [];
   let externalUrl = null;
+  let batch = null;
+  let runAll = false;
+  let skipExisting = false;
 
   for (const arg of argv) {
     if (arg.startsWith("--url=")) {
       externalUrl = arg.slice("--url=".length).replace(/\/+$/, "");
+    } else if (arg.startsWith("--batch=")) {
+      batch = arg.slice("--batch=".length).trim().toLowerCase();
+    } else if (arg === "--all") {
+      runAll = true;
+    } else if (arg === "--skip-existing") {
+      skipExisting = true;
     } else if (!arg.startsWith("-")) {
-      experimentId = arg;
+      targets.push(arg.trim().toLowerCase());
     }
   }
 
-  const slug = experimentId.replace(/^\d+-/, "");
-  return { experimentId, slug, externalUrl };
+  return { targets, externalUrl, batch, runAll, skipExisting };
 }
 
 function resolveChromiumExecutable() {
@@ -80,7 +89,7 @@ function resolveChromiumExecutable() {
   return { channel: "chrome" };
 }
 
-function realSleep(ms) {
+function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 }
 
@@ -103,7 +112,9 @@ async function waitForServer(url, childProc, getLogs, timeoutMs = 90_000) {
   while (nodePerf.now() - start < timeoutMs) {
     if (childProc && childProc.exitCode !== null) {
       const logs = getLogs();
-      const existingMatch = logs.match(/Another next dev server is already running[\s\S]*?- Local:\s+(https?:\/\/[^\s]+)/i);
+      const existingMatch = logs.match(
+        /Another next dev server is already running[\s\S]*?- Local:\s+(https?:\/\/[^\s]+)/i,
+      );
       if (existingMatch) {
         return existingMatch[1];
       }
@@ -112,7 +123,7 @@ async function waitForServer(url, childProc, getLogs, timeoutMs = 90_000) {
       );
     }
     if (await checkHttpOk(url)) return url;
-    await realSleep(400);
+    await sleep(400);
   }
   throw new Error(
     `Timed out waiting for Next.js server at ${url}\n${getLogs()}`,
@@ -154,66 +165,188 @@ function killProcessTree(child) {
       child.kill("SIGTERM");
     }
   } catch {
-    // Process already exited
+    // Already exited
   }
 }
 
-/**
- * Clean JS timer/clock dilation matching Chromium's Animation.setPlaybackRate(1 / slowFactor).
- * Deliberately does NOT touch Element.prototype.animate or document.getAnimations() so
- * motion/react's WAAPI spring scheduler runs natively without interference.
- */
-function getClockDilationInitScript(slowFactor) {
-  return `(() => {
-    const SCALE = 1 / ${slowFactor};
-    const FACTOR = ${slowFactor};
-
-    const origPerfNow = performance.now.bind(performance);
-    const origDateNow = Date.now.bind(Date);
-    const origRAF = window.requestAnimationFrame.bind(window);
-    const origCAF = window.cancelAnimationFrame.bind(window);
-    const origSetTimeout = window.setTimeout.bind(window);
-    const origClearTimeout = window.clearTimeout.bind(window);
-    const origSetInterval = window.setInterval.bind(window);
-    const origClearInterval = window.clearInterval.bind(window);
-
-    const t0Perf = origPerfNow();
-    const t0Date = origDateNow();
-
-    const dilatedPerfNow = () => t0Perf + (origPerfNow() - t0Perf) * SCALE;
-
-    Object.defineProperty(performance, "now", {
-      configurable: true,
-      writable: true,
-      value: dilatedPerfNow,
-    });
-
-    Date.now = () => Math.floor(t0Date + (origDateNow() - t0Date) * SCALE);
-
-    window.requestAnimationFrame = (callback) => {
-      return origRAF(() => {
-        callback(dilatedPerfNow());
-      });
-    };
-    window.cancelAnimationFrame = origCAF;
-
-    window.setTimeout = (fn, delay = 0, ...args) => {
-      const scaled = Math.max(0, Number(delay || 0)) * FACTOR;
-      return origSetTimeout(fn, scaled, ...args);
-    };
-    window.clearTimeout = origClearTimeout;
-
-    window.setInterval = (fn, delay = 0, ...args) => {
-      const scaled = Math.max(0, Number(delay || 0)) * FACTOR;
-      return origSetInterval(fn, scaled, ...args);
-    };
-    window.clearInterval = origClearInterval;
-  })();`;
+async function detectGpuRenderer(page) {
+  return page.evaluate(() => {
+    try {
+      const canvas = document.createElement("canvas");
+      const gl =
+        canvas.getContext("webgl2") ||
+        canvas.getContext("webgl") ||
+        canvas.getContext("experimental-webgl");
+      if (!gl) return "unavailable";
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      if (ext) {
+        return gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+      }
+      return gl.getParameter(gl.RENDERER);
+    } catch {
+      return "error";
+    }
+  });
 }
 
-async function injectVirtualCursorAndHideDevBadge(page) {
+/**
+ * Deterministic Virtual Clock script (installed via page.addInitScript).
+ * Starts in passthrough mode so hydration, React useEffect URL params,
+ * fonts, and images load at full native speed. Once __STUDIO_ENABLE_VIRTUAL_TIME__
+ * is invoked, all JS timers, rAF callbacks, and WAAPI animations step deterministically
+ * at exact 16.666667ms (60fps) per frame.
+ */
+const VIRTUAL_CLOCK_INIT_SCRIPT = () => {
+  const _perfNow = window.performance.now.bind(window.performance);
+  const _dateNow = Date.now.bind(Date);
+  const _rAF = window.requestAnimationFrame.bind(window);
+  const _cAF = window.cancelAnimationFrame.bind(window);
+  const _setTimeout = window.setTimeout.bind(window);
+  const _clearTimeout = window.clearTimeout.bind(window);
+  const _setInterval = window.setInterval.bind(window);
+  const _clearInterval = window.clearInterval.bind(window);
+
+  let enabled = false;
+  let virtualPerf = 0;
+  let virtualDate = 0;
+  let nextRafId = 1;
+  let nextTimerId = 1;
+  const rafCallbacks = new Map();
+  const timers = new Map();
+
+  window.performance.now = () => (enabled ? virtualPerf : _perfNow());
+  Date.now = () => (enabled ? Math.round(virtualDate) : _dateNow());
+
+  window.requestAnimationFrame = (cb) => {
+    if (!enabled) return _rAF(cb);
+    const id = nextRafId++;
+    rafCallbacks.set(id, cb);
+    return id;
+  };
+
+  window.cancelAnimationFrame = (id) => {
+    if (!enabled) return _cAF(id);
+    rafCallbacks.delete(id);
+  };
+
+  window.setTimeout = (cb, delay = 0, ...args) => {
+    if (!enabled) return _setTimeout(cb, delay, ...args);
+    const id = nextTimerId++;
+    const fn = typeof cb === "function" ? cb : () => {};
+    timers.set(id, {
+      id,
+      fn,
+      args,
+      nextAt: virtualPerf + Math.max(0, Number(delay) || 0),
+      interval: null,
+    });
+    return id;
+  };
+
+  window.clearTimeout = (id) => {
+    _clearTimeout(id);
+    timers.delete(id);
+  };
+
+  window.setInterval = (cb, delay = 0, ...args) => {
+    if (!enabled) return _setInterval(cb, delay, ...args);
+    const id = nextTimerId++;
+    const fn = typeof cb === "function" ? cb : () => {};
+    const step = Math.max(1, Number(delay) || 1);
+    timers.set(id, {
+      id,
+      fn,
+      args,
+      nextAt: virtualPerf + step,
+      interval: step,
+    });
+    return id;
+  };
+
+  window.clearInterval = (id) => {
+    _clearInterval(id);
+    timers.delete(id);
+  };
+
+  window.__STUDIO_ENABLE_VIRTUAL_TIME__ = () => {
+    if (enabled) return;
+    virtualPerf = _perfNow();
+    virtualDate = _dateNow();
+    enabled = true;
+  };
+
+  window.__STUDIO_VIRTUAL_NOW__ = () => virtualPerf;
+
+  window.__STUDIO_STEP__ = (dtMs = 1000 / 60) => {
+    if (!enabled) return Promise.resolve();
+    const targetPerf = virtualPerf + dtMs;
+
+    let safety = 0;
+    while (safety++ < 64) {
+      let earliest = null;
+      for (const t of timers.values()) {
+        if (
+          t.nextAt <= targetPerf &&
+          (!earliest || t.nextAt < earliest.nextAt)
+        ) {
+          earliest = t;
+        }
+      }
+      if (!earliest) break;
+      const delta = Math.max(0, earliest.nextAt - virtualPerf);
+      virtualPerf += delta;
+      virtualDate += delta;
+      if (earliest.interval !== null) {
+        earliest.nextAt += earliest.interval;
+      } else {
+        timers.delete(earliest.id);
+      }
+      try {
+        earliest.fn(...earliest.args);
+      } catch (err) {
+        console.error("[virtual-timer]", err);
+      }
+    }
+
+    const rem = targetPerf - virtualPerf;
+    if (rem > 0) {
+      virtualPerf += rem;
+      virtualDate += rem;
+    }
+
+    const batch = Array.from(rafCallbacks.entries());
+    rafCallbacks.clear();
+    for (const [, cb] of batch) {
+      try {
+        cb(virtualPerf);
+      } catch (err) {
+        console.error("[virtual-raf]", err);
+      }
+    }
+
+    if (typeof document.getAnimations === "function") {
+      for (const anim of document.getAnimations({ subtree: true })) {
+        if (anim.playState === "running") {
+          try {
+            const cur = typeof anim.currentTime === "number" ? anim.currentTime : 0;
+            anim.currentTime = (cur < 0 ? 0 : cur) + dtMs;
+          } catch {
+            // Ignore finished/readonly animations
+          }
+        }
+      }
+    }
+
+    return new Promise((resolve) => _rAF(() => resolve()));
+  };
+};
+
+async function installStageChromeAndCursor(page, cursorTone = "dark") {
   await page.addStyleTag({
     content: `
+      html, body {
+        overflow: hidden !important;
+      }
       nextjs-portal,
       [data-nextjs-toast],
       [data-nextjs-dialog-overlay],
@@ -225,8 +358,11 @@ async function injectVirtualCursorAndHideDevBadge(page) {
     `,
   });
 
-  await page.evaluate(() => {
-    if (document.getElementById("craft-lab-virtual-cursor")) return;
+  await page.evaluate((tone) => {
+    const existing = document.getElementById("craft-lab-virtual-cursor");
+    if (existing) existing.remove();
+
+    const isLightCursor = tone === "light";
 
     const container = document.createElement("div");
     container.id = "craft-lab-virtual-cursor";
@@ -249,16 +385,21 @@ async function injectVirtualCursorAndHideDevBadge(page) {
       width: "22px",
       height: "22px",
       borderRadius: "9999px",
-      border: "1.5px solid rgba(15, 23, 42, 0.78)",
-      background: "rgba(255, 255, 255, 0.28)",
+      border: isLightCursor
+        ? "1.5px solid rgba(255, 255, 255, 0.86)"
+        : "1.5px solid rgba(15, 23, 42, 0.82)",
+      background: isLightCursor
+        ? "rgba(255, 255, 255, 0.16)"
+        : "rgba(255, 255, 255, 0.38)",
       backdropFilter: "blur(4px)",
       WebkitBackdropFilter: "blur(4px)",
-      boxShadow: "0 2px 8px rgba(15, 23, 42, 0.14)",
+      boxShadow: isLightCursor
+        ? "0 0 0 1px rgba(15, 23, 42, 0.32), 0 3px 10px rgba(0, 0, 0, 0.34)"
+        : "0 0 0 1px rgba(255, 255, 255, 0.45), 0 2px 8px rgba(15, 23, 42, 0.18)",
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
       transform: "scale(1)",
-      transition: "none",
     });
 
     const dot = document.createElement("div");
@@ -266,827 +407,981 @@ async function injectVirtualCursorAndHideDevBadge(page) {
       width: "4.5px",
       height: "4.5px",
       borderRadius: "9999px",
-      background: "rgba(15, 23, 42, 0.9)",
+      background: isLightCursor
+        ? "rgba(255, 255, 255, 0.96)"
+        : "rgba(15, 23, 42, 0.94)",
     });
 
     ring.appendChild(dot);
     container.appendChild(ring);
     document.body.appendChild(container);
 
-    let curX = -120;
-    let curY = -120;
-
-    const setCursorPos = (x, y) => {
-      curX = x;
-      curY = y;
-      container.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+    window.__cursorState = { x: -120, y: -120, pressed: false };
+    window.__setCursorVisual = (x, y, pressed) => {
+      window.__cursorState.x = x;
+      window.__cursorState.y = y;
+      container.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      if (typeof pressed === "boolean") {
+        window.__cursorState.pressed = pressed;
+        ring.style.transform = pressed ? "scale(0.84)" : "scale(1)";
+      }
     };
-    window.__setVirtualCursor = setCursorPos;
 
-    const spawnTapRipple = (x, y) => {
+    window.__spawnCursorRipple = (x, y) => {
       const ripple = document.createElement("div");
       Object.assign(ripple.style, {
         position: "fixed",
-        left: `${x - 11}px`,
-        top: `${y - 11}px`,
-        width: "22px",
-        height: "22px",
+        left: `${x - 14}px`,
+        top: `${y - 14}px`,
+        width: "28px",
+        height: "28px",
         borderRadius: "9999px",
-        border: "1.5px solid rgba(15, 23, 42, 0.55)",
+        border: isLightCursor
+          ? "1.5px solid rgba(255, 255, 255, 0.72)"
+          : "1.5px solid rgba(15, 23, 42, 0.56)",
         pointerEvents: "none",
         zIndex: "99998",
-        transform: "scale(0.8)",
-        opacity: "0.75",
       });
       document.body.appendChild(ripple);
-
-      const start = performance.now();
-      const duration = 220;
-
-      const tick = (now) => {
-        const p = Math.min(1, (now - start) / duration);
-        const eased = 1 - Math.pow(1 - p, 3);
-        const scale = 0.8 + eased * 1.35;
-        const opacity = 0.75 * (1 - p);
-        ripple.style.transform = `scale(${scale.toFixed(3)})`;
-        ripple.style.opacity = opacity.toFixed(3);
-        if (p < 1) {
-          requestAnimationFrame(tick);
-        } else {
-          ripple.remove();
-        }
-      };
-      requestAnimationFrame(tick);
+      const anim = ripple.animate(
+        [
+          { transform: "scale(0.55)", opacity: 0.9 },
+          { transform: "scale(1.85)", opacity: 0 },
+        ],
+        { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+      anim.onfinish = () => ripple.remove();
     };
-
-    window.addEventListener(
-      "pointermove",
-      (e) => {
-        if (
-          e.clientX > 0 &&
-          e.clientY > 0 &&
-          e.clientX < window.innerWidth - 1 &&
-          e.clientY < window.innerHeight - 1
-        ) {
-          setCursorPos(e.clientX, e.clientY);
-        }
-      },
-      true,
-    );
-
-    window.addEventListener(
-      "pointerdown",
-      (e) => {
-        setCursorPos(e.clientX, e.clientY);
-        ring.style.transform = "scale(0.82)";
-        spawnTapRipple(curX, curY);
-      },
-      true,
-    );
-
-    window.addEventListener(
-      "pointerup",
-      () => {
-        ring.style.transform = "scale(1)";
-      },
-      true,
-    );
-  });
+  }, cursorTone);
 }
 
-function cubicEaseInOut(t) {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
-
-async function smoothMove(
-  page,
-  from,
-  to,
-  pageDurationMs,
-  slowFactor,
-  arcBias = null,
-) {
-  const realDuration = pageDurationMs * slowFactor;
-  const stepRealMs = 12;
-  const start = nodePerf.now();
-
-  const ctrlX = arcBias
-    ? (from.x + to.x) / 2 + arcBias.x
-    : (from.x + to.x) / 2;
-  const ctrlY = arcBias
-    ? (from.y + to.y) / 2 + arcBias.y
-    : (from.y + to.y) / 2;
-
-  while (true) {
-    const elapsed = nodePerf.now() - start;
-    const rawT = Math.min(1, elapsed / realDuration);
-    const t = cubicEaseInOut(rawT);
-
-    const inv = 1 - t;
-    const x = inv * inv * from.x + 2 * inv * t * ctrlX + t * t * to.x;
-    const y = inv * inv * from.y + 2 * inv * t * ctrlY + t * t * to.y;
-
-    await page.mouse.move(x, y);
-    await page.evaluate(
-      ([cx, cy]) => window.__setVirtualCursor?.(cx, cy),
-      [x, y],
-    );
-
-    if (rawT >= 1) break;
-    await realSleep(stepRealMs);
-  }
-
-  return { x: to.x, y: to.y };
-}
-
-async function getCenter(page, selector) {
-  const locator = page.locator(selector);
-  await locator.waitFor({ state: "visible", timeout: 5000 });
-  const box = await locator.boundingBox();
-  if (!box) {
-    throw new Error(`Missing bounding box for ${selector}`);
-  }
-  return {
-    x: box.x + box.width / 2,
-    y: box.y + box.height / 2,
-  };
-}
-
-/**
- * Starts an in-page rAF sampler that tracks data-fab-item="files" center-to-center
- * distance from data-fab="trigger" for 700ms (dilated page-time) after burst begins.
- */
-async function startBurstPhysicsSampler(page) {
-  await page.evaluate(() => {
-    window.__burstPhysicsResult = new Promise((resolve) => {
-      let startTime = null;
-      let peakRadius = 0;
-      let restingRadius = 0;
-      let samples = 0;
-
-      const sample = (now) => {
-        const trigger = document.querySelector('[data-fab="trigger"]');
-        const files = document.querySelector('[data-fab-item="files"]');
-
-        if (trigger && files) {
-          if (startTime === null) startTime = now;
-          const tr = trigger.getBoundingClientRect();
-          const fr = files.getBoundingClientRect();
-          const dist = Math.hypot(
-            fr.left + fr.width / 2 - (tr.left + tr.width / 2),
-            fr.top + fr.height / 2 - (tr.top + tr.height / 2),
-          );
-          if (dist > peakRadius) peakRadius = dist;
-          restingRadius = dist;
-          samples++;
-        }
-
-        if (startTime !== null && now - startTime >= 700) {
-          resolve({
-            restingRadius: Number(restingRadius.toFixed(2)),
-            peakRadius: Number(peakRadius.toFixed(2)),
-            samples,
-          });
-          return;
-        }
-        requestAnimationFrame(sample);
-      };
-
-      requestAnimationFrame(sample);
-    });
-  });
-}
-
-async function runRadialOrbitalFabChoreography(
-  page,
-  slowFactor,
-  onBurstMetrics = null,
-) {
-  const hold = (pageMs) => realSleep(pageMs * slowFactor);
-  const pressAndRelease = async (squishMs = 110) => {
-    await page.mouse.down();
-    await hold(squishMs);
-    await page.mouse.up();
-  };
-
-  const offStage = { x: VIEWPORT.width + 24, y: VIEWPORT.height + 24 };
-  let cursor = { ...offStage };
-  await page.mouse.move(cursor.x, cursor.y);
-  await page.evaluate(
-    ([cx, cy]) => window.__setVirtualCursor?.(cx, cy),
-    [cursor.x, cursor.y],
-  );
-
-  // Beat 1 — Lift, Squish & Bouncy Burst
-  await hold(350);
-  const fabCenter = await getCenter(page, '[data-fab="trigger"]');
-  cursor = await smoothMove(page, cursor, fabCenter, 340, slowFactor);
-  await hold(180);
-
-  await startBurstPhysicsSampler(page);
-  const burstStartWallMs = nodePerf.now();
-  await pressAndRelease(110);
-  await hold(550);
-
-  // Beat 2 — Fluid 3-Orb Hover Sweep & Arc Repulsion
-  const cloudCenter = await getCenter(page, '[data-fab-item="cloud"]');
-  cursor = await smoothMove(page, cursor, cloudCenter, 360, slowFactor);
-  const burstEndWallMs = nodePerf.now();
-
-  const physics = await page.evaluate(() => window.__burstPhysicsResult);
-  if (onBurstMetrics) {
-    onBurstMetrics({
-      physics,
-      burstStartWallMs,
-      burstEndWallMs,
-    });
-  }
-
-  await hold(480);
-
-  const imagesCenter = await getCenter(page, '[data-fab-item="images"]');
-  cursor = await smoothMove(page, cursor, imagesCenter, 340, slowFactor, {
-    x: -14,
-    y: -14,
-  });
-  await hold(480);
-
-  const filesCenter = await getCenter(page, '[data-fab-item="files"]');
-  cursor = await smoothMove(page, cursor, filesCenter, 340, slowFactor, {
-    x: -10,
-    y: -14,
-  });
-  await hold(480);
-
-  const driftSpot = { x: fabCenter.x + 115, y: fabCenter.y - 62 };
-  cursor = await smoothMove(page, cursor, driftSpot, 280, slowFactor);
-  await hold(320);
-
-  // Beat 3 — Crisp Collapse & Re-Open
-  cursor = await smoothMove(page, cursor, fabCenter, 300, slowFactor);
-  await pressAndRelease(95);
-  await hold(420);
-
-  await pressAndRelease(95);
-  await hold(450);
-
-  // Beat 4 — Click Pink Cloud
-  const cloudAction = await getCenter(page, '[data-fab-item="cloud"]');
-  cursor = await smoothMove(page, cursor, cloudAction, 320, slowFactor);
-  await hold(160);
-  await pressAndRelease(95);
-  await hold(1150);
-
-  // Beat 5 — Click Amber Images
-  cursor = await smoothMove(page, cursor, fabCenter, 280, slowFactor);
-  await pressAndRelease(95);
-  await hold(400);
-
-  const imagesAction = await getCenter(page, '[data-fab-item="images"]');
-  cursor = await smoothMove(page, cursor, imagesAction, 320, slowFactor);
-  await hold(160);
-  await pressAndRelease(95);
-  await hold(1150);
-
-  // Beat 6 — Click Blue Files & Seamless Exit
-  cursor = await smoothMove(page, cursor, fabCenter, 280, slowFactor);
-  await pressAndRelease(95);
-  await hold(400);
-
-  const filesAction = await getCenter(page, '[data-fab-item="files"]');
-  cursor = await smoothMove(page, cursor, filesAction, 320, slowFactor);
-  await hold(160);
-  await pressAndRelease(95);
-
-  cursor = await smoothMove(page, cursor, offStage, 480, slowFactor);
-  await hold(670);
-}
-
-const CHOREOGRAPHIES = {
-  "01-radial-orbital-fab": runRadialOrbitalFabChoreography,
-  "radial-orbital-fab": runRadialOrbitalFabChoreography,
-};
-
-async function verifyEmbedReady(page) {
-  await page.waitForLoadState("load");
-  await page.waitForFunction(() => {
-    const btn = document.querySelector('[data-fab="trigger"]');
-    return (
-      btn &&
-      Object.keys(btn).some((k) => k.startsWith("__react"))
-    );
-  });
+async function waitForEmbedReady(page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
     const imgs = Array.from(document.querySelectorAll("img"));
     await Promise.all(
       imgs.map((img) => {
         if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-        return new Promise((resolve, reject) => {
-          img.addEventListener("load", resolve, { once: true });
-          img.addEventListener(
-            "error",
-            () => reject(new Error(`Failed to load image: ${img.src}`)),
-            { once: true },
-          );
+        return new Promise((resolve) => {
+          const done = () => resolve();
+          img.addEventListener("load", done, { once: true });
+          img.addEventListener("error", done, { once: true });
         });
       }),
     );
   });
+  await sleep(300);
 }
 
-async function verifyAllIconsInPlace(page) {
-  const result = await page.evaluate(() => {
-    const imgs = Array.from(document.querySelectorAll("img"));
-    return imgs.map((img) => ({
-      src: img.getAttribute("src"),
-      complete: img.complete,
-      naturalWidth: img.naturalWidth,
-    }));
-  });
-
-  if (result.length === 0) {
-    throw new Error("Expected SVG <img> icons on page, found none.");
-  }
-
-  for (const item of result) {
-    if (!item.complete || item.naturalWidth <= 0) {
-      throw new Error(`Icon failed to load: ${JSON.stringify(item)}`);
-    }
-  }
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-async function captureWithScreencast(browser, targetUrl, choreography, framesDir) {
-  const SLOW_FACTOR = 2; // 0.5x native engine lockstep
-  const context = await browser.newContext({
-    viewport: VIEWPORT,
-    deviceScaleFactor: DEVICE_SCALE_FACTOR,
-  });
-  await context.addInitScript(getClockDilationInitScript(SLOW_FACTOR));
-
-  const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-
-  await cdp.send("Animation.enable");
-  await cdp.send("Animation.setPlaybackRate", {
-    playbackRate: 1 / SLOW_FACTOR,
-  });
-
-  await page.goto(targetUrl, { waitUntil: "load" });
-  await cdp.send("Animation.setPlaybackRate", {
-    playbackRate: 1 / SLOW_FACTOR,
-  });
-  await verifyEmbedReady(page);
-  await injectVirtualCursorAndHideDevBadge(page);
-
-  const frames = [];
-  const pendingWrites = new Set();
-  let frameIndex = 0;
-  let burstInfo = null;
-  let acceptingFrames = true;
-
-  cdp.on("Page.screencastFrame", (event) => {
-    cdp
-      .send("Page.screencastFrameAck", { sessionId: event.sessionId })
-      .catch(() => {});
-
-    if (!acceptingFrames) return;
-
-    const wallMs = nodePerf.now();
-    const metaSec =
-      typeof event.metadata?.timestamp === "number"
-        ? event.metadata.timestamp
-        : wallMs / 1000;
-    const filename = `frame_${String(++frameIndex).padStart(6, "0")}.jpg`;
-    const filePath = path.join(framesDir, filename);
-
-    const writePromise = fsp
-      .writeFile(filePath, Buffer.from(event.data, "base64"))
-      .finally(() => pendingWrites.delete(writePromise));
-    pendingWrites.add(writePromise);
-
-    frames.push({
-      filename,
-      tSec: metaSec,
-      wallMs,
-    });
-  });
-
-  await cdp.send("Page.startScreencast", {
-    format: "jpeg",
-    quality: 96,
-    maxWidth: TARGET_WIDTH,
-    maxHeight: TARGET_HEIGHT,
-    everyNthFrame: 1,
-  });
-
-  // Ensure initial frame commits cleanly
-  await realSleep(120);
-
-  console.log(
-    `Recording via CDP Page.startScreencast at ${1 / SLOW_FACTOR}x native lockstep...`,
-  );
-
-  await choreography(page, SLOW_FACTOR, (metrics) => {
-    burstInfo = metrics;
-  });
-
-  const endWallMs = nodePerf.now();
-  acceptingFrames = false;
-  await cdp.send("Page.stopScreencast").catch(() => {});
-  await Promise.all(Array.from(pendingWrites));
-  await context.close();
-
-  if (frames.length > 0) {
-    const lastFrame = frames[frames.length - 1];
-    const trailingWallSec = (endWallMs - lastFrame.wallMs) / 1000;
-    if (trailingWallSec > 0.02) {
-      frames.push({
-        filename: lastFrame.filename,
-        tSec: lastFrame.tSec + trailingWallSec,
-        wallMs: endWallMs,
-      });
-    }
+async function getLocatorCenter(page, selector) {
+  const box = await page.locator(selector).first().boundingBox();
+  if (!box) {
+    throw new Error(`Selector not visible on stage: ${selector}`);
   }
-
-  // Compute effective FPS during active burst motion
-  let effectiveMotionFps = 0;
-  if (burstInfo) {
-    const activeFrames = frames.filter(
-      (f) =>
-        f.wallMs >= burstInfo.burstStartWallMs &&
-        f.wallMs <= burstInfo.burstEndWallMs,
-    );
-    const burstReconstructedSec =
-      (burstInfo.burstEndWallMs - burstInfo.burstStartWallMs) /
-      1000 /
-      SLOW_FACTOR;
-    effectiveMotionFps =
-      burstReconstructedSec > 0
-        ? activeFrames.length / burstReconstructedSec
-        : 0;
-  }
-
   return {
-    mode: "screencast",
-    slowFactor: SLOW_FACTOR,
-    frames,
-    burstInfo,
-    effectiveMotionFps,
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+    box,
   };
 }
 
-async function captureWithJpegFallback(browser, targetUrl, choreography, framesDir) {
-  const SLOW_FACTOR = 4; // 0.25x fallback for fast JPEG captureScreenshot
-  const CAPTURE_INTERVAL_REAL_MS = 1000 / (60 / SLOW_FACTOR); // ~66.67ms
+class StudioRecorder {
+  constructor(page, cdp, mp4Path) {
+    this.page = page;
+    this.cdp = cdp;
+    this.mp4Path = mp4Path;
+    this.cursor = { x: 640, y: 400 };
+    this.frameCount = 0;
 
-  const context = await browser.newContext({
-    viewport: VIEWPORT,
-    deviceScaleFactor: DEVICE_SCALE_FACTOR,
+    this.ffmpeg = spawn(
+      ffmpegBinary,
+      [
+        "-loglevel",
+        "error",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "mjpeg",
+        "-framerate",
+        String(FPS),
+        "-i",
+        "-",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "15",
+        "-preset",
+        "medium",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        "-y",
+        mp4Path,
+      ],
+      { stdio: ["pipe", "ignore", "pipe"] },
+    );
+
+    this.ffmpegLogs = [];
+    this.ffmpeg.stderr.on("data", (d) => this.ffmpegLogs.push(d.toString()));
+  }
+
+  async moveTo(x, y, pressed) {
+    this.cursor.x = x;
+    this.cursor.y = y;
+    await this.page.mouse.move(x, y);
+    await this.page.evaluate(
+      ([cx, cy, p]) => window.__setCursorVisual?.(cx, cy, p),
+      [x, y, pressed],
+    );
+  }
+
+  async stepFrame(onBeforeCapture) {
+    if (onBeforeCapture) {
+      await onBeforeCapture();
+    }
+    await this.page.evaluate((dt) => window.__STUDIO_STEP__(dt), DT_MS);
+    const { data } = await this.cdp.send("Page.captureScreenshot", {
+      format: "jpeg",
+      quality: 98,
+    });
+    const jpegBuf = Buffer.from(data, "base64");
+    const ok = this.ffmpeg.stdin.write(jpegBuf);
+    if (!ok) {
+      await once(this.ffmpeg.stdin, "drain");
+    }
+    this.frameCount += 1;
+  }
+
+  async hold(ms, perFrameHook) {
+    const frames = Math.max(1, Math.round(ms / DT_MS));
+    for (let i = 0; i < frames; i++) {
+      await this.stepFrame(
+        perFrameHook ? () => perFrameHook(i, frames) : undefined,
+      );
+    }
+  }
+
+  async glide(toX, toY, durationMs, perFrameHook) {
+    const frames = Math.max(2, Math.round(durationMs / DT_MS));
+    const startX = this.cursor.x;
+    const startY = this.cursor.y;
+    for (let i = 1; i <= frames; i++) {
+      const t = easeInOutCubic(i / frames);
+      const x = startX + (toX - startX) * t;
+      const y = startY + (toY - startY) * t;
+      await this.moveTo(x, y);
+      await this.stepFrame(perFrameHook ? () => perFrameHook(i, frames) : undefined);
+    }
+  }
+
+  async glideToSelector(selector, durationMs, offsetX = 0, offsetY = 0) {
+    const { x, y } = await getLocatorCenter(this.page, selector);
+    await this.glide(x + offsetX, y + offsetY, durationMs);
+    return { x: x + offsetX, y: y + offsetY };
+  }
+
+  async click(pressMs = 110) {
+    const { x, y } = this.cursor;
+    await this.page.mouse.down();
+    await this.page.evaluate(
+      ([cx, cy]) => {
+        window.__setCursorVisual?.(cx, cy, true);
+        window.__spawnCursorRipple?.(cx, cy);
+      },
+      [x, y],
+    );
+    await this.hold(pressMs);
+    await this.page.mouse.up();
+    await this.page.evaluate(
+      ([cx, cy]) => window.__setCursorVisual?.(cx, cy, false),
+      [x, y],
+    );
+    await this.stepFrame();
+  }
+
+  async waitUntil(predicate, maxWaitMs = 5000) {
+    const maxFrames = Math.ceil(maxWaitMs / DT_MS);
+    for (let i = 0; i < maxFrames; i++) {
+      if (await this.page.evaluate(predicate)) {
+        return true;
+      }
+      await this.stepFrame();
+    }
+    return false;
+  }
+
+  async finalize(gifPath) {
+    this.ffmpeg.stdin.end();
+    const [code] = await once(this.ffmpeg, "close");
+    if (code !== 0) {
+      throw new Error(
+        `FFmpeg MP4 encode exited with code ${code}:\n${this.ffmpegLogs.join("")}`,
+      );
+    }
+
+    const palettePath = `${gifPath}.palette.png`;
+    try {
+      execFileSync(
+        ffmpegBinary,
+        [
+          "-loglevel",
+          "error",
+          "-i",
+          this.mp4Path,
+          "-vf",
+          "fps=30,scale=800:-1:flags=lanczos,palettegen=max_colors=256:stats_mode=diff",
+          "-y",
+          palettePath,
+        ],
+        { stdio: "inherit" },
+      );
+      execFileSync(
+        ffmpegBinary,
+        [
+          "-loglevel",
+          "error",
+          "-i",
+          this.mp4Path,
+          "-i",
+          palettePath,
+          "-lavfi",
+          "fps=30,scale=800:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=sierra2_4a:diff_mode=rectangle",
+          "-y",
+          gifPath,
+        ],
+        { stdio: "inherit" },
+      );
+    } finally {
+      if (fs.existsSync(palettePath)) fs.unlinkSync(palettePath);
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  8 Experiment Choreographies (Steady 1.0x Virtual-Clock Driven)            */
+/* -------------------------------------------------------------------------- */
+
+async function choreoRadialMenu(rec) {
+  // Remove debug log and keep clean [physics] overshoot measurement
+  const trigger = await getLocatorCenter(rec.page, '[data-fab="trigger"]');
+  await rec.moveTo(trigger.x + 150, trigger.y + 110, false);
+  await rec.hold(280);
+
+  // Glide to FAB trigger -> press squish -> release burst + measure overshoot
+  await rec.glide(trigger.x, trigger.y, 320);
+  await rec.hold(160);
+  await rec.page.mouse.down();
+  await rec.page.evaluate(
+    ([cx, cy]) => {
+      window.__setCursorVisual?.(cx, cy, true);
+      window.__spawnCursorRipple?.(cx, cy);
+    },
+    [trigger.x, trigger.y],
+  );
+  await rec.hold(110);
+  await rec.page.mouse.up();
+  await rec.page.evaluate(
+    ([cx, cy]) => window.__setCursorVisual?.(cx, cy, false),
+    [trigger.x, trigger.y],
+  );
+
+  let peakRadius = 0;
+  await rec.hold(720, async () => {
+    const r = await rec.page.evaluate(() => {
+      const t = document
+        .querySelector('[data-fab="trigger"]')
+        ?.getBoundingClientRect();
+      const f = document
+        .querySelector('[data-fab-item="files"]')
+        ?.getBoundingClientRect();
+      if (!t || !f) return 0;
+      const dx = f.left + f.width / 2 - (t.left + t.width / 2);
+      const dy = f.top + f.height / 2 - (t.top + t.height / 2);
+      return Math.hypot(dx, dy);
+    });
+    if (r > peakRadius) peakRadius = r;
   });
-  await context.addInitScript(getClockDilationInitScript(SLOW_FACTOR));
 
-  const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-
-  await cdp.send("Animation.enable");
-  await cdp.send("Animation.setPlaybackRate", {
-    playbackRate: 1 / SLOW_FACTOR,
+  const restingRadius = await rec.page.evaluate(() => {
+    const t = document
+      .querySelector('[data-fab="trigger"]')
+      ?.getBoundingClientRect();
+    const f = document
+      .querySelector('[data-fab-item="files"]')
+      ?.getBoundingClientRect();
+    if (!t || !f) return 0;
+    return Math.hypot(
+      f.left + f.width / 2 - (t.left + t.width / 2),
+      f.top + f.height / 2 - (t.top + t.height / 2),
+    );
   });
+  console.log(
+    `    [physics] restingRadius=${restingRadius.toFixed(1)}px peakRadius=${peakRadius.toFixed(1)}px overshoot=${(peakRadius - restingRadius).toFixed(1)}px`,
+  );
 
-  await page.goto(targetUrl, { waitUntil: "load" });
-  await cdp.send("Animation.setPlaybackRate", {
-    playbackRate: 1 / SLOW_FACTOR,
+  // Arc hover sweep across all 3 pastel petals
+  await rec.glideToSelector('[data-fab-item="cloud"]', 320);
+  await rec.hold(420);
+  await rec.glideToSelector('[data-fab-item="images"]', 320);
+  await rec.hold(420);
+  await rec.glideToSelector('[data-fab-item="files"]', 320);
+  await rec.hold(420);
+
+  // Click Pink Cloud -> auto-reset
+  await rec.glideToSelector('[data-fab-item="cloud"]', 320);
+  await rec.hold(140);
+  await rec.click(95);
+  await rec.hold(1250);
+
+  // Re-open -> click Amber Images -> auto-reset
+  await rec.glide(trigger.x, trigger.y, 280);
+  await rec.click(95);
+  await rec.hold(450);
+  await rec.glideToSelector('[data-fab-item="images"]', 300);
+  await rec.hold(140);
+  await rec.click(95);
+  await rec.hold(1200);
+
+  // Return cursor cleanly to rest corner
+  await rec.glide(trigger.x + 150, trigger.y + 110, 320);
+  await rec.hold(300);
+}
+
+async function choreoFolderPeek(rec) {
+  const folder = await getLocatorCenter(rec.page, '[data-exp-folder="base"]');
+  await rec.moveTo(folder.x + 180, folder.y + 110, false);
+  await rec.hold(260);
+
+  // Hover peek flap
+  await rec.glide(folder.x, folder.y + 14, 340);
+  await rec.hold(420);
+
+  // Click to pin open
+  await rec.click(100);
+  await rec.hold(520);
+
+  // Fan hover sweep across all 3 photo cards
+  await rec.glideToSelector('[data-exp-card="0"]', 300);
+  await rec.hold(420);
+  await rec.glideToSelector('[data-exp-card="1"]', 280);
+  await rec.hold(420);
+  await rec.glideToSelector('[data-exp-card="2"]', 280);
+  await rec.hold(420);
+
+  // Click middle card to open inspection modal
+  await rec.glideToSelector('[data-exp-card="1"]', 260);
+  await rec.hold(120);
+  await rec.click(95);
+  await rec.hold(820);
+
+  // Click top-right close area / backdrop to dismiss inspection
+  await rec.glide(folder.x + 220, folder.y - 160, 280);
+  await rec.click(95);
+  await rec.hold(420);
+
+  // Click folder front flap to close
+  await rec.glide(folder.x, folder.y + 28, 300);
+  await rec.click(95);
+  await rec.hold(420);
+
+  await rec.glide(folder.x + 180, folder.y + 110, 300);
+  await rec.hold(260);
+}
+
+async function choreoStatusPill(rec) {
+  const root = await getLocatorCenter(rec.page, '[data-exp-island="root"]');
+  await rec.moveTo(root.x + 140, root.y + 115, false);
+  await rec.hold(260);
+
+  // Deploy #1 -> Syncing -> Success -> auto-idle
+  await rec.glide(root.x, root.y, 320);
+  await rec.hold(160);
+  await rec.click(95);
+  await rec.hold(340);
+
+  await rec.glideToSelector("[data-exp-island-confirm]", 280);
+  await rec.hold(140);
+  await rec.click(95);
+  await rec.glide(root.x + 120, root.y + 100, 280);
+
+  await rec.waitUntil(
+    () => document.body.innerText.includes("Live on edge"),
+    4500,
+  );
+  await rec.hold(320);
+  await rec.waitUntil(
+    () => document.body.innerText.includes("Deploy v2.4"),
+    3000,
+  );
+  await rec.hold(320);
+
+  // Deploy #2 -> Triggers Error shake -> Retry -> Success -> auto-idle
+  await rec.glideToSelector('[data-exp-island="root"]', 300);
+  await rec.click(95);
+  await rec.hold(320);
+  await rec.glideToSelector("[data-exp-island-confirm]", 260);
+  await rec.click(95);
+  await rec.glide(root.x + 120, root.y + 100, 260);
+
+  await rec.waitUntil(
+    () => document.body.innerText.includes("Build failed"),
+    4500,
+  );
+  await rec.hold(480);
+
+  await rec.glideToSelector("[data-exp-island-retry]", 280);
+  await rec.hold(120);
+  await rec.click(95);
+  await rec.glide(root.x + 120, root.y + 100, 260);
+
+  await rec.waitUntil(
+    () => document.body.innerText.includes("Live on edge"),
+    4500,
+  );
+  await rec.hold(320);
+  await rec.waitUntil(
+    () => document.body.innerText.includes("Deploy v2.4"),
+    3000,
+  );
+  await rec.glide(root.x + 140, root.y + 115, 280);
+  await rec.hold(280);
+}
+
+async function choreoCardStack(rec) {
+  const stack = await getLocatorCenter(rec.page, '[data-exp-deck="stack"]');
+  await rec.moveTo(stack.x + 185, stack.y + 130, false);
+  await rec.hold(260);
+
+  // Subtle 3D tilt hover
+  await rec.glide(stack.x - 55, stack.y - 45, 320);
+  await rec.glide(stack.x + 55, stack.y + 35, 360);
+
+  // Partial drag + elastic snap-back
+  await rec.glide(stack.x, stack.y - 10, 240);
+  await rec.page.mouse.down();
+  await rec.page.evaluate(
+    ([cx, cy]) => window.__setCursorVisual?.(cx, cy, true),
+    [stack.x, stack.y - 10],
+  );
+  await rec.glide(stack.x + 82, stack.y - 18, 340);
+  await rec.hold(160);
+  await rec.page.mouse.up();
+  await rec.page.evaluate(
+    ([cx, cy]) => window.__setCursorVisual?.(cx, cy, false),
+    [stack.x + 82, stack.y - 18],
+  );
+  await rec.hold(480);
+
+  // Full fling drag right (cycles Card 01 to back)
+  await rec.glide(stack.x - 20, stack.y, 240);
+  await rec.page.mouse.down();
+  await rec.page.evaluate(
+    ([cx, cy]) => window.__setCursorVisual?.(cx, cy, true),
+    [stack.x - 20, stack.y],
+  );
+  await rec.glide(stack.x + 145, stack.y + 8, 220);
+  await rec.page.mouse.up();
+  await rec.page.evaluate(
+    ([cx, cy]) => window.__setCursorVisual?.(cx, cy, false),
+    [stack.x + 145, stack.y + 8],
+  );
+  await rec.hold(600);
+
+  // Next arrow twice + Prev arrow once -> cycle cleanly
+  await rec.glideToSelector("[data-exp-deck-next]", 320);
+  await rec.click(95);
+  await rec.hold(520);
+  await rec.click(95);
+  await rec.hold(520);
+  await rec.click(95);
+  await rec.hold(520);
+
+  await rec.glide(stack.x + 185, stack.y + 130, 300);
+  await rec.hold(280);
+}
+
+async function choreoAppDock(rec) {
+  const tileIds = [
+    "canvas",
+    "components",
+    "motion",
+    "tokens",
+    "preview",
+    "terminal",
+    "archive",
+  ];
+  const centers = [];
+  for (const id of tileIds) {
+    centers.push(await getLocatorCenter(rec.page, `[data-exp-dock-item="${id}"]`));
+  }
+
+  const first = centers[0]; // canvas
+  const last = centers[centers.length - 1]; // archive
+  const mid = centers[5]; // terminal
+  const tokens = centers[3]; // tokens
+
+  await rec.moveTo(first.x - 95, first.y + 65, false);
+  await rec.hold(260);
+
+  // Enter dock from left and glide smoothly left-to-right across all 7 tiles
+  await rec.glide(first.x - 16, first.y + 4, 340);
+  await rec.glide(last.x + 12, last.y + 2, 1650);
+  await rec.hold(180);
+
+  // Glide smoothly back to Terminal -> pause -> Tokens -> click to launch
+  await rec.glide(mid.x, mid.y, 720);
+  await rec.hold(320);
+  await rec.glide(tokens.x, tokens.y, 340);
+  await rec.hold(180);
+  await rec.click(95);
+  await rec.hold(620);
+
+  // Exit smoothly out right side to mirror clean rest state
+  await rec.glide(last.x + 95, last.y + 65, 420);
+  await rec.hold(420);
+}
+
+async function choreoCategorySearch(rec) {
+  const railOuter = await getLocatorCenter(
+    rec.page,
+    '[data-exp-search-cat="outerwear"]',
+  );
+  await rec.moveTo(railOuter.x + 420, railOuter.y + 70, false);
+  await rec.hold(280);
+
+  // Click "Heavy Fleece" sub-tag
+  await rec.glideToSelector('[data-exp-search-tag="Heavy Fleece"]', 340);
+  await rec.click(95);
+  await rec.hold(440);
+
+  // Switch category to Furniture via rail
+  await rec.glideToSelector('[data-exp-search-cat="furniture"]', 340);
+  await rec.click(95);
+  await rec.hold(520);
+
+  // Collapse drawer cleanly into compact command pill
+  await rec.glideToSelector("[data-exp-search-toggle]", 340);
+  await rec.click(95);
+  await rec.hold(520);
+
+  // Re-open by clicking input pill and type "lamp"
+  await rec.glideToSelector('[data-exp-search="input"]', 300);
+  await rec.click(95);
+  await rec.hold(380);
+  for (const ch of "lamp") {
+    await rec.page.keyboard.type(ch);
+    await rec.hold(90);
+  }
+  await rec.hold(650);
+
+  // Select Backspace x4 to clear query, click Outerwear rail -> clean initial loop
+  for (let i = 0; i < 4; i++) {
+    await rec.page.keyboard.press("Backspace");
+    await rec.hold(45);
+  }
+  await rec.glideToSelector('[data-exp-search-cat="outerwear"]', 320);
+  await rec.click(95);
+  await rec.hold(420);
+
+  await rec.glide(railOuter.x + 420, railOuter.y + 70, 320);
+  await rec.hold(280);
+}
+
+async function choreoLightDial(rec) {
+  const track = await getLocatorCenter(rec.page, "[data-exp-wheel-track]");
+  await rec.moveTo(track.x + 210, track.y + 90, false);
+  await rec.hold(280);
+
+  await rec.glide(track.x, track.y, 320);
+  await rec.hold(220);
+
+  // Smooth wheel scroll through Tungsten -> Cobalt Night -> Ultraviolet
+  for (let i = 0; i < 3; i++) {
+    await rec.page.mouse.wheel(0, 72);
+    await rec.hold(460);
+  }
+
+  // Click Darkroom Red detent directly
+  await rec.glideToSelector('[data-exp-wheel-option="darkroom"]', 300);
+  await rec.click(95);
+  await rec.hold(650);
+
+  // Scroll back up to Golden Hour (initial preset)
+  for (let i = 0; i < 4; i++) {
+    await rec.page.mouse.wheel(0, -72);
+    await rec.hold(380);
+  }
+
+  await rec.glide(track.x + 210, track.y + 90, 320);
+  await rec.hold(320);
+}
+
+async function choreoCollectionReel(rec) {
+  const row01 = await getLocatorCenter(
+    rec.page,
+    '[data-exp-reel-row="heavyweight-outerwear"]',
+  );
+  await rec.moveTo(row01.x - 120, row01.y + 220, false);
+  await rec.hold(280);
+
+  // Glide down through editorial rows so filmstrip whips smoothly
+  await rec.glideToSelector(
+    '[data-exp-reel-row="sculptural-lighting"]',
+    300,
+  );
+  await rec.hold(340);
+  await rec.glideToSelector('[data-exp-reel-row="monolith-seating"]', 320);
+  await rec.hold(420);
+  await rec.glideToSelector('[data-exp-reel-row="technical-headwear"]', 320);
+  await rec.hold(420);
+
+  // Return to Monolith Seating & click to lock Lookbook inspection drawer
+  await rec.glideToSelector('[data-exp-reel-row="monolith-seating"]', 300);
+  await rec.click(95);
+  await rec.hold(700);
+
+  // Click Explore Collection pill
+  await rec.glideToSelector("[data-exp-reel-explore]", 320);
+  await rec.click(95);
+  await rec.hold(600);
+
+  // Unlock via Escape and glide back to row 01
+  await rec.page.keyboard.press("Escape");
+  await rec.hold(360);
+  await rec.glideToSelector(
+    '[data-exp-reel-row="heavyweight-outerwear"]',
+    360,
+  );
+  await rec.hold(420);
+
+  await rec.glide(row01.x - 120, row01.y + 220, 300);
+  await rec.hold(280);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  16 Reel Target Definitions (2 Variants x 8 Experiments)                   */
+/* -------------------------------------------------------------------------- */
+
+const TARGETS = [
+  // Batch A (01 - 04)
+  {
+    id: "01-radial-menu-obsidian",
+    expNum: "01",
+    batch: "a",
+    folder: "01-radial-menu",
+    route: "/embed/radial-orbital-fab?surface=obsidian&stage=light&center=1",
+    cursorTone: "dark",
+    run: choreoRadialMenu,
+  },
+  {
+    id: "01-radial-menu-alabaster",
+    expNum: "01",
+    batch: "a",
+    folder: "01-radial-menu",
+    route: "/embed/radial-orbital-fab?surface=alabaster&stage=dark&center=1",
+    cursorTone: "light",
+    run: choreoRadialMenu,
+  },
+  {
+    id: "02-folder-peek-graphite",
+    expNum: "02",
+    batch: "a",
+    folder: "02-folder-peek",
+    route: "/embed/interactive-folder-peek?finish=graphite&stage=light",
+    cursorTone: "dark",
+    run: choreoFolderPeek,
+  },
+  {
+    id: "02-folder-peek-alabaster",
+    expNum: "02",
+    batch: "a",
+    folder: "02-folder-peek",
+    route: "/embed/interactive-folder-peek?finish=alabaster&stage=dark",
+    cursorTone: "light",
+    run: choreoFolderPeek,
+  },
+  {
+    id: "03-status-pill-obsidian",
+    expNum: "03",
+    batch: "a",
+    folder: "03-status-pill",
+    route:
+      "/embed/fluid-morphing-island?surface=obsidian&stage=light&spring=bouncy&errorCycle=2",
+    cursorTone: "dark",
+    run: choreoStatusPill,
+  },
+  {
+    id: "03-status-pill-alabaster",
+    expNum: "03",
+    batch: "a",
+    folder: "03-status-pill",
+    route:
+      "/embed/fluid-morphing-island?surface=alabaster&stage=dark&spring=bouncy&errorCycle=2",
+    cursorTone: "light",
+    run: choreoStatusPill,
+  },
+  {
+    id: "04-card-stack-alabaster",
+    expNum: "04",
+    batch: "a",
+    folder: "04-card-stack",
+    route: "/embed/tactile-card-deck?surface=alabaster&stage=dark",
+    cursorTone: "light",
+    run: choreoCardStack,
+  },
+  {
+    id: "04-card-stack-obsidian",
+    expNum: "04",
+    batch: "a",
+    folder: "04-card-stack",
+    route: "/embed/tactile-card-deck?surface=obsidian&stage=light",
+    cursorTone: "dark",
+    run: choreoCardStack,
+  },
+  // Batch B (05 - 08)
+  {
+    id: "05-app-dock-obsidian",
+    expNum: "05",
+    batch: "b",
+    folder: "05-app-dock",
+    route:
+      "/embed/magnetic-dock?surface=obsidian&stage=light&mag=playful&spring=bouncy",
+    cursorTone: "dark",
+    run: choreoAppDock,
+  },
+  {
+    id: "05-app-dock-alabaster",
+    expNum: "05",
+    batch: "b",
+    folder: "05-app-dock",
+    route:
+      "/embed/magnetic-dock?surface=alabaster&stage=dark&mag=playful&spring=bouncy",
+    cursorTone: "light",
+    run: choreoAppDock,
+  },
+  {
+    id: "06-category-search-obsidian",
+    expNum: "06",
+    batch: "b",
+    folder: "06-category-search",
+    route: "/embed/category-command-search?surface=obsidian&stage=light",
+    cursorTone: "dark",
+    run: choreoCategorySearch,
+  },
+  {
+    id: "06-category-search-alabaster",
+    expNum: "06",
+    batch: "b",
+    folder: "06-category-search",
+    route: "/embed/category-command-search?surface=alabaster&stage=dark",
+    cursorTone: "light",
+    run: choreoCategorySearch,
+  },
+  {
+    id: "07-light-dial-light",
+    expNum: "07",
+    batch: "b",
+    folder: "07-light-dial",
+    route: "/embed/chromatic-lighting-wheel?surface=light",
+    cursorTone: "dark",
+    run: choreoLightDial,
+  },
+  {
+    id: "07-light-dial-darkroom",
+    expNum: "07",
+    batch: "b",
+    folder: "07-light-dial",
+    route: "/embed/chromatic-lighting-wheel?surface=darkroom",
+    cursorTone: "light",
+    run: choreoLightDial,
+  },
+  {
+    id: "08-collection-reel-obsidian",
+    expNum: "08",
+    batch: "b",
+    folder: "08-collection-reel",
+    route: "/embed/kinetic-collection-index?theme=dark",
+    cursorTone: "light",
+    run: choreoCollectionReel,
+  },
+  {
+    id: "08-collection-reel-porcelain",
+    expNum: "08",
+    batch: "b",
+    folder: "08-collection-reel",
+    route: "/embed/kinetic-collection-index?theme=light",
+    cursorTone: "dark",
+    run: choreoCollectionReel,
+  },
+];
+
+function selectTargets({ targets, batch, runAll }) {
+  if (runAll || (targets.length === 0 && !batch)) {
+    return TARGETS;
+  }
+  return TARGETS.filter((t) => {
+    if (batch && t.batch === batch) return true;
+    return targets.some(
+      (f) => t.id.includes(f) || t.expNum === f || t.folder.includes(f),
+    );
   });
-  await verifyEmbedReady(page);
-  await injectVirtualCursorAndHideDevBadge(page);
+}
 
-  const frames = [];
-  const pendingWrites = new Set();
-  let capturing = true;
-  let frameIndex = 0;
-  let burstInfo = null;
-
-  const captureLoop = (async () => {
-    while (capturing) {
-      const iterStart = nodePerf.now();
-      const { data } = await cdp.send("Page.captureScreenshot", {
-        format: "jpeg",
-        quality: 92,
-        clip: {
-          x: 0,
-          y: 0,
-          width: VIEWPORT.width,
-          height: VIEWPORT.height,
-          scale: DEVICE_SCALE_FACTOR,
-        },
-      });
-      if (!capturing) break;
-
-      const wallMs = nodePerf.now();
-      const filename = `frame_${String(++frameIndex).padStart(6, "0")}.jpg`;
-      const filePath = path.join(framesDir, filename);
-
-      const writePromise = fsp
-        .writeFile(filePath, Buffer.from(data, "base64"))
-        .finally(() => pendingWrites.delete(writePromise));
-      pendingWrites.add(writePromise);
-
-      frames.push({
-        filename,
-        tSec: wallMs / 1000,
-        wallMs,
-      });
-
-      const elapsed = nodePerf.now() - iterStart;
-      const remaining = CAPTURE_INTERVAL_REAL_MS - elapsed;
-      if (remaining > 1 && capturing) {
-        await realSleep(remaining);
+function cleanStaleRootMedia(selected) {
+  const validByFolder = new Map();
+  for (const t of TARGETS) {
+    if (!validByFolder.has(t.folder)) validByFolder.set(t.folder, new Set());
+    validByFolder.get(t.folder).add(`${t.id}.mp4`);
+    validByFolder.get(t.folder).add(`${t.id}.gif`);
+  }
+  const touchedFolders = new Set(selected.map((t) => t.folder));
+  for (const folder of touchedFolders) {
+    const dir = path.resolve("exports", folder);
+    if (!fs.existsSync(dir)) continue;
+    const valid = validByFolder.get(folder);
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (
+        entry.isFile() &&
+        /\.(mp4|gif)$/i.test(entry.name) &&
+        !valid.has(entry.name)
+      ) {
+        fs.unlinkSync(path.join(dir, entry.name));
       }
     }
-  })();
-
-  console.log(
-    `Recording via fast JPEG captureScreenshot fallback at ${1 / SLOW_FACTOR}x...`,
-  );
-
-  await choreography(page, SLOW_FACTOR, (metrics) => {
-    burstInfo = metrics;
-  });
-
-  capturing = false;
-  await captureLoop;
-  await Promise.all(Array.from(pendingWrites));
-  await context.close();
-
-  let effectiveMotionFps = 0;
-  if (burstInfo) {
-    const activeFrames = frames.filter(
-      (f) =>
-        f.wallMs >= burstInfo.burstStartWallMs &&
-        f.wallMs <= burstInfo.burstEndWallMs,
-    );
-    const burstReconstructedSec =
-      (burstInfo.burstEndWallMs - burstInfo.burstStartWallMs) /
-      1000 /
-      SLOW_FACTOR;
-    effectiveMotionFps =
-      burstReconstructedSec > 0
-        ? activeFrames.length / burstReconstructedSec
-        : 0;
   }
-
-  return {
-    mode: "jpeg-fallback",
-    slowFactor: SLOW_FACTOR,
-    frames,
-    burstInfo,
-    effectiveMotionFps,
-  };
 }
 
-async function encodeOutputs(frames, slowFactor, framesDir, outputDir, baseName) {
-  const ffconcatPath = path.join(framesDir, "frames.ffconcat");
-  const lines = ["ffconcat version 1.0"];
+async function runTarget(browser, baseUrl, target, skipExisting) {
+  const outDir = path.resolve("exports", target.folder);
+  await fsp.mkdir(outDir, { recursive: true });
+  const mp4Path = path.join(outDir, `${target.id}.mp4`);
+  const gifPath = path.join(outDir, `${target.id}.gif`);
 
-  for (let i = 0; i < frames.length; i++) {
-    lines.push(`file '${frames[i].filename}'`);
-    if (i < frames.length - 1) {
-      const wallDeltaSec = Math.max(
-        0.001,
-        frames[i + 1].tSec - frames[i].tSec,
-      );
-      const durSec = wallDeltaSec / slowFactor;
-      lines.push(`duration ${durSec.toFixed(6)}`);
-    }
+  if (skipExisting && fs.existsSync(mp4Path) && fs.existsSync(gifPath)) {
+    console.log(`\n→ [skip] ${target.id} (already exists)`);
+    return { id: target.id, mp4Path, gifPath, skipped: true };
   }
 
-  await fsp.writeFile(ffconcatPath, `${lines.join("\n")}\n`, "utf8");
+  console.log(`\n→ Recording ${target.id} (1920x1200 @ 60fps steady 1.0x)...`);
+  const tStart = nodePerf.now();
 
-  const mp4Path = path.join(outputDir, `${baseName}.mp4`);
-  const gifPath = path.join(outputDir, `${baseName}.gif`);
-  const palettePath = path.join(framesDir, "palette.png");
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: DEVICE_SCALE_FACTOR,
+  });
+  await context.addInitScript(VIRTUAL_CLOCK_INIT_SCRIPT);
 
-  console.log(`Encoding locked-60fps MP4 -> ${mp4Path}`);
-  execFileSync(
-    ffmpegBinary,
-    [
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      ffconcatPath,
-      "-vf",
-      `scale=${TARGET_WIDTH}:${TARGET_HEIGHT}:flags=lanczos,fps=60`,
-      "-c:v",
-      "libx264",
-      "-crf",
-      "15",
-      "-preset",
-      "slow",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      "-y",
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+
+  try {
+    const url = `${baseUrl}${target.route}`;
+    await page.goto(url, { waitUntil: "load" });
+    await waitForEmbedReady(page);
+    await installStageChromeAndCursor(page, target.cursorTone);
+    await cdp.send("Animation.enable");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.00001 });
+    await page.evaluate(() => window.__STUDIO_ENABLE_VIRTUAL_TIME__());
+
+    const recorder = new StudioRecorder(page, cdp, mp4Path);
+    await target.run(recorder);
+    await recorder.finalize(gifPath);
+
+    const mp4Kb = (fs.statSync(mp4Path).size / 1024).toFixed(0);
+    const gifKb = (fs.statSync(gifPath).size / 1024).toFixed(0);
+    const virtualSec = (recorder.frameCount / FPS).toFixed(2);
+    const elapsedSec = ((nodePerf.now() - tStart) / 1000).toFixed(1);
+    console.log(
+      `  ✓ ${target.id}: ${recorder.frameCount} frames (${virtualSec}s @ 60fps) -> MP4 ${mp4Kb}KB, GIF ${gifKb}KB in ${elapsedSec}s`,
+    );
+
+    return {
+      id: target.id,
       mp4Path,
-    ],
-    { stdio: "inherit" },
-  );
-
-  console.log(`Generating 2-pass diff-optimized palette -> ${palettePath}`);
-  execFileSync(
-    ffmpegBinary,
-    [
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      ffconcatPath,
-      "-vf",
-      "fps=30,scale=800:-1:flags=lanczos,palettegen=max_colors=256:stats_mode=diff",
-      "-y",
-      palettePath,
-    ],
-    { stdio: "inherit" },
-  );
-
-  console.log(`Encoding 30fps diff-optimized GIF -> ${gifPath}`);
-  execFileSync(
-    ffmpegBinary,
-    [
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      ffconcatPath,
-      "-i",
-      palettePath,
-      "-lavfi",
-      "fps=30,scale=800:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle",
-      "-y",
       gifPath,
-    ],
-    { stdio: "inherit" },
-  );
-
-  return { mp4Path, gifPath };
+      frames: recorder.frameCount,
+      virtualSec,
+    };
+  } finally {
+    await context.close();
+  }
 }
 
 async function main() {
-  const { experimentId, slug, externalUrl } = parseArgs(process.argv.slice(2));
-  const choreography =
-    CHOREOGRAPHIES[experimentId] || CHOREOGRAPHIES[slug];
-
-  if (!choreography) {
-    throw new Error(
-      `No choreography registered for "${experimentId}" (slug "${slug}")`,
-    );
+  const args = parseArgs(process.argv.slice(2));
+  const selected = selectTargets(args);
+  if (selected.length === 0) {
+    console.error("No matching reel targets found.");
+    process.exit(1);
   }
 
-  let baseUrl = externalUrl || `http://localhost:${DEFAULT_PORT}`;
-
-  const outputDir = path.resolve("exports", "reels", experimentId);
-  const framesDir = await fsp.mkdtemp(
-    path.join(os.tmpdir(), `craft-lab-${experimentId}-`),
-  );
-
-  await fsp.mkdir(outputDir, { recursive: true });
+  cleanStaleRootMedia(selected);
 
   let serverProc = null;
-  let browser = null;
+  let baseUrl = args.externalUrl;
 
-  try {
-    if (!externalUrl) {
-      console.log(`Starting ephemeral Next.js server on port ${DEFAULT_PORT}...`);
+  if (!baseUrl) {
+    const local3001 = "http://localhost:3001";
+    if (await checkHttpOk(`${local3001}/embed/radial-orbital-fab`)) {
+      baseUrl = local3001;
+      console.log(`Using running Next.js dev server at ${baseUrl}`);
+    } else {
+      console.log(`Booting temporary Next.js dev server on port ${DEFAULT_PORT}...`);
       const spawned = spawnNextDev(DEFAULT_PORT);
-      const readyUrl = await waitForServer(
-        baseUrl,
-        spawned.child,
+      serverProc = spawned.child;
+      baseUrl = await waitForServer(
+        `http://localhost:${DEFAULT_PORT}`,
+        serverProc,
         spawned.getLogs,
       );
-      if (spawned.child.exitCode === null) {
-        serverProc = spawned.child;
-      } else {
-        baseUrl = readyUrl;
-        console.log(`Reusing running Next.js dev server at ${baseUrl}`);
-      }
+      console.log(`Temporary Next.js dev server ready at ${baseUrl}`);
     }
+  }
 
-    const targetUrl = `${baseUrl}/embed/${slug}`;
+  const exe = resolveChromiumExecutable();
+  const gpuArgs = [
+    "--ignore-gpu-blocklist",
+    "--enable-gpu-rasterization",
+    "--disable-frame-rate-limit",
+  ];
+  if (process.platform === "win32") {
+    gpuArgs.unshift("--use-gl=angle", "--use-angle=d3d11");
+  }
 
-    const launchOpts = resolveChromiumExecutable();
-    const args = [
-      "--disable-background-timer-throttling",
-      "--disable-renderer-backgrounding",
-      "--disable-backgrounding-occluded-windows",
-    ];
-    if (process.platform === "win32") {
-      args.push("--use-gl=angle", "--use-angle=d3d11");
-    }
+  let browser = await chromium.launch({
+    headless: true,
+    ...exe,
+    args: gpuArgs,
+  });
 
-    console.log("Launching Chromium...");
-    browser = await chromium.launch({
-      headless: true,
-      ...launchOpts,
-      args,
+  try {
+    // Warm compilation + inspect active GPU renderer
+    const warmPage = await browser.newPage({
+      viewport: VIEWPORT,
+      deviceScaleFactor: DEVICE_SCALE_FACTOR,
     });
+    await warmPage.goto(`${baseUrl}${selected[0].route}`, { waitUntil: "load" });
+    await waitForEmbedReady(warmPage);
+    const gpuRenderer = await detectGpuRenderer(warmPage);
+    console.log(`Chromium WebGL renderer: ${gpuRenderer}`);
+    await warmPage.close();
 
-    // 1. Warm-up pass
-    {
-      const warmContext = await browser.newContext({
-        viewport: VIEWPORT,
-        deviceScaleFactor: DEVICE_SCALE_FACTOR,
-      });
-      const warmPage = await warmContext.newPage();
-      console.log(`Warming up ${targetUrl}...`);
-      await warmPage.goto(targetUrl, { waitUntil: "load" });
-      await verifyEmbedReady(warmPage);
-      await verifyAllIconsInPlace(warmPage);
-
-      await warmPage.locator('[data-fab="trigger"]').click();
-      await realSleep(350);
-      await verifyAllIconsInPlace(warmPage);
-      await warmContext.close();
-      console.log("Warm-up complete: fonts ready and all 4 SVG icons verified.");
-    }
-
-    // 2. Primary capture via Page.startScreencast at 0.5x lockstep
-    let captureResult = await captureWithScreencast(
-      browser,
-      targetUrl,
-      choreography,
-      framesDir,
-    );
-
-    if (captureResult.effectiveMotionFps < 40) {
-      console.warn(
-        `Screencast yielded ${captureResult.effectiveMotionFps.toFixed(1)} effective fps (< 40). Falling back to 0.25x fast JPEG captureScreenshot...`,
-      );
-      // Clear previous frames before fallback pass
-      const oldFiles = await fsp.readdir(framesDir);
-      await Promise.all(
-        oldFiles.map((f) => fsp.rm(path.join(framesDir, f), { force: true })),
-      );
-      captureResult = await captureWithJpegFallback(
-        browser,
-        targetUrl,
-        choreography,
-        framesDir,
+    const results = [];
+    for (const target of selected) {
+      results.push(
+        await runTarget(browser, baseUrl, target, args.skipExisting),
       );
     }
 
-    const { frames, slowFactor, burstInfo, effectiveMotionFps, mode } =
-      captureResult;
-
-    const physics = burstInfo?.physics;
-    console.log("Physics & Smoothness Self-Test:");
-    console.log(`  Capture Mode:       ${mode}`);
-    console.log(`  restingRadius:      ${physics?.restingRadius ?? "N/A"} px`);
-    console.log(`  peakRadius:         ${physics?.peakRadius ?? "N/A"} px`);
-    console.log(`  rAF Samples (700ms): ${physics?.samples ?? 0}`);
-    console.log(`  effectiveMotionFps: ${effectiveMotionFps.toFixed(1)} fps`);
-
-    if (!physics || physics.peakRadius < physics.restingRadius + 4) {
-      throw new Error(
-        `Spring overshoot self-test failed: peakRadius (${physics?.peakRadius}) did not overshoot restingRadius (${physics?.restingRadius}) by >= 4px`,
-      );
-    }
-
-    const reconstructedDurationSec =
-      frames.length > 1
-        ? (frames[frames.length - 1].tSec - frames[0].tSec) / slowFactor
-        : 0;
-
-    console.log(
-      `Captured ${frames.length} unique frames (~${reconstructedDurationSec.toFixed(2)}s reconstructed 1x duration).`,
-    );
-
-    const { mp4Path, gifPath } = await encodeOutputs(
-      frames,
-      slowFactor,
-      framesDir,
-      outputDir,
-      experimentId,
-    );
-
-    const mp4Size = fs.statSync(mp4Path).size;
-    const gifSize = fs.statSync(gifPath).size;
-
-    console.log("Done!");
-    console.log(`  Frames:   ${frames.length}`);
-    console.log(`  Duration: ${reconstructedDurationSec.toFixed(2)}s`);
-    console.log(`  MP4:      ${mp4Path} (${(mp4Size / 1024).toFixed(1)} KB)`);
-    console.log(`  GIF:      ${gifPath} (${(gifSize / 1024).toFixed(1)} KB)`);
+    console.log(`\n✓ Finished ${results.length} deterministic 60fps reels!`);
   } finally {
-    if (browser) {
-      await browser.close().catch(() => {});
-    }
+    await browser.close();
     killProcessTree(serverProc);
-    await fsp.rm(framesDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 

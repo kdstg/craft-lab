@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import {
+  getEmbedStageStyle,
+  parseEmbedStage,
+  type EmbedStageId,
+} from "@/lib/embed-stage";
 import {
   DECK_SPRINGS,
   TactileCardDeck,
   type DeckLayoutId,
   type DeckSpringId,
+  type DeckSurfaceId,
 } from "./tactile-card-deck";
 
 export interface ExperimentStageProps {
@@ -28,14 +34,58 @@ export default function TactileCardDeckExperiment({
   const [resetSignal, setResetSignal] = useState(0);
   const [controlsOpen, setControlsOpen] = useState(false);
 
+  const [embedSurface, setEmbedSurface] = useState<DeckSurfaceId>("alabaster");
+  const [embedLayout, setEmbedLayout] = useState<DeckLayoutId>("cascade");
+  const [embedSpring, setEmbedSpring] = useState<DeckSpringId>("bouncy");
+  const [embedStage, setEmbedStage] = useState<EmbedStageId | null>(null);
+
   const isLab = mode === "lab";
+  const isEmbed = mode === "embed";
   const isPreview = mode === "preview";
 
+  useEffect(() => {
+    if (!isEmbed || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const surfaceParam = params.get("surface");
+    const layoutParam = params.get("layout");
+    const springParam = params.get("spring");
+    const stageParam = parseEmbedStage(params.get("stage"));
+
+    const raf = window.requestAnimationFrame(() => {
+      if (surfaceParam === "obsidian") {
+        setEmbedSurface("obsidian");
+      } else if (surfaceParam === "alabaster" || surfaceParam === "porcelain") {
+        setEmbedSurface("alabaster");
+      }
+      if (layoutParam === "cascade" || layoutParam === "fanned") {
+        setEmbedLayout(layoutParam);
+      }
+      if (springParam === "bouncy" || springParam === "snappy") {
+        setEmbedSpring(springParam);
+      }
+      if (stageParam) {
+        setEmbedStage(stageParam);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEmbed]);
+
   return (
-    <div className="relative flex h-full w-full items-center justify-center">
+    <div
+      className="relative flex h-full w-full items-center justify-center transition-colors duration-300"
+      style={
+        isEmbed
+          ? (getEmbedStageStyle(embedStage) ??
+            (embedSurface === "obsidian"
+              ? undefined
+              : undefined))
+          : undefined
+      }
+    >
       <TactileCardDeck
-        layoutMode={isLab ? layoutMode : "cascade"}
-        spring={isLab ? spring : "bouncy"}
+        layoutMode={isLab ? layoutMode : isEmbed ? embedLayout : "cascade"}
+        spring={isLab ? spring : isEmbed ? embedSpring : "bouncy"}
+        surface={isEmbed ? embedSurface : "alabaster"}
         resetSignal={isLab ? resetSignal : 0}
         compact={isPreview}
       />

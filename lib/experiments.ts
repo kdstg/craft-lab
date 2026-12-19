@@ -6,6 +6,9 @@ import InteractiveFolderPeekExperiment from "@/experiments/02-interactive-folder
 import FluidMorphingIslandExperiment from "@/experiments/03-fluid-morphing-island";
 import TactileCardDeckExperiment from "@/experiments/04-tactile-card-deck";
 import MagneticDockExperiment from "@/experiments/05-magnetic-dock";
+import CategoryCommandSearchExperiment from "@/experiments/06-category-command-search";
+import ChromaticLightingWheelExperiment from "@/experiments/07-chromatic-lighting-wheel";
+import KineticCollectionIndexExperiment from "@/experiments/08-kinetic-collection-index";
 
 export interface ExperimentMeta {
   id: string;
@@ -25,9 +28,8 @@ export const EXPERIMENTS: ExperimentRegistryEntry[] = [
   {
     id: "01",
     slug: "radial-orbital-fab",
-    title: "Radial Orbital FAB",
-    subtitle:
-      "Polar spring burst, orbital arc repulsion, and tactile confirmation choreography.",
+    title: "Radial Menu",
+    subtitle: "Corner action button with orbital spring burst and hover repulsion.",
     date: "Dec 2026",
     tags: ["Polar Math", "Spring Physics", "Micro-Interaction"],
     stageBg: "#F4F5F9",
@@ -36,9 +38,9 @@ export const EXPERIMENTS: ExperimentRegistryEntry[] = [
   {
     id: "02",
     slug: "interactive-folder-peek",
-    title: "Interactive Folder Peek",
+    title: "Folder Peek",
     subtitle:
-      "3D perspective folder flap with fanned card physics, neighbor repulsion, and tactile inspection.",
+      "Tilting folder flap with fanned photo cards and click-to-inspect preview.",
     date: "Dec 2026",
     tags: ["3D Perspective", "Spring Fan", "Hover Physics"],
     stageBg: "#F3F4F7",
@@ -47,9 +49,9 @@ export const EXPERIMENTS: ExperimentRegistryEntry[] = [
   {
     id: "03",
     slug: "fluid-morphing-island",
-    title: "Fluid Morphing Island",
+    title: "Status Pill",
     subtitle:
-      "Dynamic pill-to-card layout morphing across confirm, live telemetry, success, and error states.",
+      "Dynamic pill morphing across confirm, live deploy, success, and retry states.",
     date: "Dec 2026",
     tags: ["Layout Physics", "State Machine", "Micro-UI"],
     stageBg: "#F5F6FA",
@@ -58,9 +60,9 @@ export const EXPERIMENTS: ExperimentRegistryEntry[] = [
   {
     id: "04",
     slug: "tactile-card-deck",
-    title: "Tactile Card Deck",
+    title: "Card Stack",
     subtitle:
-      "Spring-weighted card peel, real-time depth scaling, and velocity fling-to-back physics.",
+      "Draggable photo deck with depth scaling and velocity fling-to-back.",
     date: "Dec 2026",
     tags: ["Drag Physics", "Depth Stack", "Velocity Fling"],
     stageBg: "#F3F4F8",
@@ -69,13 +71,45 @@ export const EXPERIMENTS: ExperimentRegistryEntry[] = [
   {
     id: "05",
     slug: "magnetic-dock",
-    title: "Magnetic Dock",
+    title: "App Dock",
     subtitle:
-      "Zero-rerender Gaussian proximity magnification, spring launch bounce, and floating glass labels.",
+      "Proximity magnification bar with dynamic elevation shadows and launch bounce.",
     date: "Dec 2026",
     tags: ["Proximity Math", "useMotionValue", "Spring Dock"],
     stageBg: "#F2F4F8",
     component: MagneticDockExperiment,
+  },
+  {
+    id: "06",
+    slug: "category-command-search",
+    title: "Category Search",
+    subtitle:
+      "Expandable search bar with live category filtering and stacked photo deck.",
+    date: "Dec 2026",
+    tags: ["Command UI", "Stacked Deck", "Layout Physics"],
+    stageBg: "#F4F5F8",
+    component: CategoryCommandSearchExperiment,
+  },
+  {
+    id: "07",
+    slug: "chromatic-lighting-wheel",
+    title: "Light Dial",
+    subtitle:
+      "Vertical detent wheel that shifts studio color temperature as you scroll.",
+    date: "Dec 2026",
+    tags: ["Gesture Dial", "Chromatic Shift", "Detent Physics"],
+    stageBg: "#F7F8FA",
+    component: ChromaticLightingWheelExperiment,
+  },
+  {
+    id: "08",
+    slug: "kinetic-collection-index",
+    title: "Collection Reel",
+    subtitle: "Editorial category list driving a continuous vertical filmstrip.",
+    date: "Dec 2026",
+    tags: ["Filmstrip Reel", "Velocity Stretch", "Dual Theme"],
+    stageBg: "#0D0E12",
+    component: KineticCollectionIndexExperiment,
   },
 ];
 

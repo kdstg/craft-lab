@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
   animate,
@@ -125,6 +125,8 @@ interface DockItemProps {
   isActive: boolean;
   isObsidian: boolean;
   onSelect: (id: string) => void;
+  registerItemEl: (id: string, el: HTMLButtonElement | null) => void;
+  getCachedCenterX: (id: string) => number | null;
 }
 
 function DockItem({
@@ -135,14 +137,16 @@ function DockItem({
   isActive,
   isObsidian,
   onSelect,
+  registerItemEl,
+  getCachedCenterX,
 }: DockItemProps) {
   const itemRef = useRef<HTMLButtonElement | null>(null);
   const [hovered, setHovered] = useState(false);
 
   const proximity = useTransform(mouseX, (val) => {
-    if (!Number.isFinite(val) || !itemRef.current) return 0;
-    const rect = itemRef.current.getBoundingClientRect();
-    const center = rect.left + rect.width / 2;
+    if (!Number.isFinite(val)) return 0;
+    const center = getCachedCenterX(tile.id);
+    if (center === null) return 0;
     const dist = val - center;
     if (Math.abs(dist) > 150) return 0;
     const sigma = 56;
@@ -156,28 +160,16 @@ function DockItem({
   );
   const liftY = useTransform(elevation, (e) => -12 * e);
 
-  // Zero-rerender dynamic proximity elevation shadow + subtle colored bounce tint
-  const dynamicBoxShadow = useTransform(elevation, (e) => {
-    const topHighlight = tile.darkTile
-      ? "inset 0 1px 0.75px rgba(255, 255, 255, 0.22)"
-      : "inset 0 1px 0.75px rgba(255, 255, 255, 0.72)";
-    const bottomLip = "inset 0 -2px 3px rgba(15, 23, 42, 0.10)";
+  // GPU-composited elevation opacity & scale for the dedicated shadow layer
+  const elevatedShadowOpacity = useTransform(elevation, [0, 1], [0, 1]);
+  const elevatedShadowScale = useTransform(elevation, [0, 1], [0.92, 1.04]);
 
-    const y1 = (2 + e * 16).toFixed(1);
-    const b1 = (4 + e * 24).toFixed(1);
-    const s1 = (-1 - e * 7).toFixed(1);
-    const a1 = (0.12 + e * 0.12).toFixed(3);
-
-    const y2 = (1 + e * 5).toFixed(1);
-    const b2 = (2 + e * 10).toFixed(1);
-    const s2 = (0 - e * 4).toFixed(1);
-    const a2 = (0.06 + e * 0.06).toFixed(3);
-
-    const tintAlpha = (e * (tile.darkTile ? 0.18 : 0.22)).toFixed(3);
-    const tintShadow = `0 ${(6 + e * 8).toFixed(1)}px ${(14 + e * 10).toFixed(1)}px -6px rgba(${tile.bounceTint}, ${tintAlpha})`;
-
-    return `${topHighlight}, ${bottomLip}, 0 ${y1}px ${b1}px ${s1}px rgba(15, 23, 42, ${a1}), 0 ${y2}px ${b2}px ${s2}px rgba(15, 23, 42, ${a2}), ${tintShadow}`;
-  });
+  const topHighlight = tile.darkTile
+    ? "inset 0 1px 0.75px rgba(255, 255, 255, 0.22)"
+    : "inset 0 1px 0.75px rgba(255, 255, 255, 0.72)";
+  const bottomLip = "inset 0 -2px 3px rgba(15, 23, 42, 0.10)";
+  const restingContactShadow = `${topHighlight}, ${bottomLip}, 0 2px 4px -1px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06)`;
+  const elevatedDropShadow = `0 18px 28px -8px rgba(15, 23, 42, 0.24), 0 6px 12px -4px rgba(15, 23, 42, 0.12), 0 14px 24px -6px rgba(${tile.bounceTint}, ${tile.darkTile ? "0.18" : "0.22"})`;
 
   const bounceY = useMotionValue(0);
 
@@ -191,8 +183,8 @@ function DockItem({
   };
 
   const dotColor = isObsidian
-    ? "rgba(255, 255, 255, 0.88)"
-    : "rgba(15, 23, 42, 0.78)";
+    ? "rgba(255, 255, 255, 0.96)"
+    : "rgba(15, 23, 42, 0.92)";
 
   return (
     <div className="relative flex flex-col items-center">
@@ -212,16 +204,16 @@ function DockItem({
               transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
               className={`relative whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px] font-medium tracking-[-0.01em] backdrop-blur-md ${
                 isObsidian
-                  ? "border-white/12 bg-[#1A1A20]/92 text-white/95 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.5)]"
-                  : "border-black/[0.07] bg-white/94 text-neutral-800 shadow-[0_10px_24px_-6px_rgba(15,23,42,0.18)]"
+                  ? "border-white/20 bg-[#181820]/96 text-white shadow-[0_10px_24px_-6px_rgba(0,0,0,0.55)]"
+                  : "border-black/[0.14] bg-white/98 text-neutral-900 shadow-[0_10px_24px_-6px_rgba(15,23,42,0.2)]"
               }`}
             >
               <span>{tile.label}</span>
               <span
                 className={`absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r ${
                   isObsidian
-                    ? "border-white/12 bg-[#1A1A20]/92"
-                    : "border-black/[0.07] bg-white/94"
+                    ? "border-white/20 bg-[#181820]/96"
+                    : "border-black/[0.14] bg-white/98"
                 }`}
               />
             </motion.div>
@@ -231,7 +223,10 @@ function DockItem({
 
       {/* Magnifying squircle tile */}
       <motion.button
-        ref={itemRef}
+        ref={(el) => {
+          itemRef.current = el;
+          registerItemEl(tile.id, el);
+        }}
         type="button"
         data-exp-dock-item={tile.id}
         aria-label={tile.label}
@@ -245,19 +240,35 @@ function DockItem({
           width: size,
           height: size,
           y: liftY,
+          willChange: "transform, width, height",
         }}
         className="relative flex shrink-0 cursor-pointer items-center justify-center rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
       >
+        {/* GPU-composited elevated shadow layer (opacity + scale only, zero paint thrash) */}
+        <motion.span
+          aria-hidden="true"
+          style={{
+            y: bounceY,
+            opacity: elevatedShadowOpacity,
+            scale: elevatedShadowScale,
+            boxShadow: elevatedDropShadow,
+            willChange: "transform, opacity",
+          }}
+          className="pointer-events-none absolute inset-0 rounded-[14px]"
+        />
+
+        {/* Tile face with static contact shadow & micro-bevels */}
         <motion.span
           style={{
             y: bounceY,
             background: `linear-gradient(180deg, ${tile.topBg} 0%, ${tile.baseBg} 52%, ${tile.bottomBg} 100%)`,
-            boxShadow: dynamicBoxShadow,
+            boxShadow: restingContactShadow,
             border: tile.darkTile
               ? "1px solid rgba(255, 255, 255, 0.14)"
               : "1px solid rgba(15, 23, 42, 0.08)",
+            willChange: "transform",
           }}
-          className="flex h-full w-full items-center justify-center rounded-[14px]"
+          className="relative z-10 flex h-full w-full items-center justify-center rounded-[14px]"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -297,6 +308,51 @@ export function MagneticDock({
 }: MagneticDockProps) {
   const [activeId, setActiveId] = useState<string>("canvas");
   const mouseX = useMotionValue(Infinity);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const itemElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
+  const cachedCentersRef = useRef<Record<string, number>>({});
+
+  const refreshItemCenters = useCallback(() => {
+    const next: Record<string, number> = {};
+    for (const [id, el] of Object.entries(itemElsRef.current)) {
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      next[id] = rect.left + rect.width / 2;
+    }
+    cachedCentersRef.current = next;
+  }, []);
+
+  useEffect(() => {
+    refreshItemCenters();
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!Number.isFinite(mouseX.get())) {
+              refreshItemCenters();
+            }
+          })
+        : null;
+    if (observer && barRef.current) {
+      observer.observe(barRef.current);
+    }
+    window.addEventListener("resize", refreshItemCenters);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", refreshItemCenters);
+    };
+  }, [mouseX, refreshItemCenters]);
+
+  const registerItemEl = useCallback(
+    (id: string, el: HTMLButtonElement | null) => {
+      itemElsRef.current[id] = el;
+    },
+    [],
+  );
+
+  const getCachedCenterX = useCallback(
+    (id: string) => cachedCentersRef.current[id] ?? null,
+    [],
+  );
 
   const magScale = DOCK_MAGNIFICATIONS[magnification].scale;
   const springConfig = DOCK_SPRINGS[spring].config;
@@ -305,22 +361,24 @@ export function MagneticDock({
   const trayStyle = isObsidian
     ? {
         background:
-          "linear-gradient(180deg, rgba(28, 28, 34, 0.88) 0%, rgba(18, 18, 22, 0.90) 100%)",
-        border: "1px solid rgba(255, 255, 255, 0.11)",
+          "linear-gradient(180deg, rgba(28, 28, 34, 0.94) 0%, rgba(18, 18, 22, 0.96) 100%)",
+        border: "1px solid rgba(255, 255, 255, 0.18)",
         boxShadow:
-          "inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 24px 52px -12px rgba(15, 23, 42, 0.34), 0 6px 16px -4px rgba(15, 23, 42, 0.18)",
+          "inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 24px 52px -12px rgba(15, 23, 42, 0.38), 0 6px 16px -4px rgba(15, 23, 42, 0.22)",
+        transform: "translateZ(0)",
       }
     : {
         background:
-          "linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(249, 250, 252, 0.80) 100%)",
-        border: "1px solid rgba(15, 23, 42, 0.08)",
+          "linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 252, 0.90) 100%)",
+        border: "1px solid rgba(15, 23, 42, 0.14)",
         boxShadow:
-          "inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 23, 42, 0.04), 0 24px 52px -14px rgba(15, 23, 42, 0.18), 0 6px 16px -4px rgba(15, 23, 42, 0.07)",
+          "inset 0 1px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(15, 23, 42, 0.06), 0 24px 52px -14px rgba(15, 23, 42, 0.2), 0 6px 16px -4px rgba(15, 23, 42, 0.09)",
+        transform: "translateZ(0)",
       };
 
   const dividerColor = isObsidian
-    ? "rgba(255, 255, 255, 0.12)"
-    : "rgba(15, 23, 42, 0.10)";
+    ? "rgba(255, 255, 255, 0.22)"
+    : "rgba(15, 23, 42, 0.18)";
 
   return (
     <div className="relative flex h-full w-full items-center justify-center select-none">
@@ -330,9 +388,18 @@ export function MagneticDock({
         }`}
       >
         <div
+          ref={barRef}
           data-exp-dock="bar"
+          onPointerEnter={() => {
+            if (!Number.isFinite(mouseX.get())) {
+              refreshItemCenters();
+            }
+          }}
           onPointerMove={(e) => {
             if (e.pointerType === "touch") return;
+            if (Object.keys(cachedCentersRef.current).length === 0) {
+              refreshItemCenters();
+            }
             mouseX.set(e.clientX);
           }}
           onPointerLeave={() => {
@@ -351,6 +418,8 @@ export function MagneticDock({
               isActive={activeId === tile.id}
               isObsidian={isObsidian}
               onSelect={setActiveId}
+              registerItemEl={registerItemEl}
+              getCachedCenterX={getCachedCenterX}
             />
           ))}
 
@@ -369,6 +438,8 @@ export function MagneticDock({
             isActive={activeId === UTILITY_TILE.id}
             isObsidian={isObsidian}
             onSelect={setActiveId}
+            registerItemEl={registerItemEl}
+            getCachedCenterX={getCachedCenterX}
           />
         </div>
       </div>

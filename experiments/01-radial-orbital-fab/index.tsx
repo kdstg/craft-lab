@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import {
+  getEmbedStageStyle,
+  parseEmbedStage,
+  type EmbedStageId,
+} from "@/lib/embed-stage";
 import {
   ARC_PRESETS,
   RadialOrbitalFAB,
   SPRING_PRESETS,
   type ArcPresetId,
+  type FabSurfaceId,
   type SpringPresetId,
   type TriggerMode,
 } from "./radial-orbital-fab";
@@ -30,18 +36,42 @@ export default function RadialOrbitalFabExperiment({
   const [triggerMode, setTriggerMode] = useState<TriggerMode>("click");
   const [radius, setRadius] = useState<number>(90);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [embedSurface, setEmbedSurface] = useState<FabSurfaceId>("alabaster");
+  const [embedStage, setEmbedStage] = useState<EmbedStageId | null>(null);
+  const [embedCenter, setEmbedCenter] = useState(false);
 
   const isLab = mode === "lab";
+  const isEmbed = mode === "embed";
   const isPreview = mode === "preview";
 
+  useEffect(() => {
+    if (!isEmbed || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const surf = params.get("surface");
+    const stg = parseEmbedStage(params.get("stage"));
+    const ctr = params.get("center") === "1" || params.get("center") === "true";
+
+    const raf = window.requestAnimationFrame(() => {
+      if (surf === "obsidian" || surf === "alabaster") setEmbedSurface(surf);
+      if (stg) setEmbedStage(stg);
+      if (ctr) setEmbedCenter(true);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEmbed]);
+
   return (
-    <div className="relative flex h-full w-full items-center justify-center">
+    <div
+      className="relative flex h-full w-full items-center justify-center"
+      style={isEmbed ? getEmbedStageStyle(embedStage) : undefined}
+    >
       <RadialOrbitalFAB
         arcPreset={isLab ? arcPreset : "90"}
         springPreset={isLab ? springPreset : "bouncy"}
         triggerMode={isLab ? triggerMode : "click"}
         radius={isLab ? radius : 90}
         compactToast={isPreview}
+        surface={isEmbed ? embedSurface : "alabaster"}
+        centerInFrame={isEmbed ? embedCenter : false}
       />
 
       {isLab && (

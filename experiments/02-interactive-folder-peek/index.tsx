@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import {
+  getEmbedStageStyle,
+  parseEmbedStage,
+  type EmbedStageId,
+} from "@/lib/embed-stage";
 import {
   FOLDER_FINISHES,
   FOLDER_SPRINGS,
@@ -23,14 +28,46 @@ export default function InteractiveFolderPeekExperiment({
   const [finish, setFinish] = useState<FolderFinishId>("sky");
   const [spring, setSpring] = useState<FolderSpringId>("bouncy");
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [embedFinish, setEmbedFinish] = useState<FolderFinishId>("sky");
+  const [embedStage, setEmbedStage] = useState<EmbedStageId | null>(null);
 
   const isLab = mode === "lab";
+  const isEmbed = mode === "embed";
   const isPreview = mode === "preview";
 
+  useEffect(() => {
+    if (!isEmbed || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const finishParam = params.get("finish");
+    const surfaceParam = params.get("surface");
+    const stageParam = parseEmbedStage(params.get("stage"));
+
+    const raf = window.requestAnimationFrame(() => {
+      if (
+        finishParam === "sky" ||
+        finishParam === "graphite" ||
+        finishParam === "apricot" ||
+        finishParam === "sage" ||
+        finishParam === "alabaster"
+      ) {
+        setEmbedFinish(finishParam);
+      } else if (surfaceParam === "obsidian") {
+        setEmbedFinish("graphite");
+      } else if (surfaceParam === "alabaster" || surfaceParam === "porcelain") {
+        setEmbedFinish("alabaster");
+      }
+      if (stageParam) setEmbedStage(stageParam);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEmbed]);
+
   return (
-    <div className="relative flex h-full w-full items-center justify-center">
+    <div
+      className="relative flex h-full w-full items-center justify-center"
+      style={isEmbed ? getEmbedStageStyle(embedStage) : undefined}
+    >
       <InteractiveFolderPeek
-        finish={isLab ? finish : "sky"}
+        finish={isLab ? finish : isEmbed ? embedFinish : "sky"}
         spring={isLab ? spring : "bouncy"}
         compact={isPreview}
       />

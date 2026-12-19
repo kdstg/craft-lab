@@ -18,7 +18,8 @@ const nextConfig: NextConfig = {
         headers: [
           {
             key: "Content-Security-Policy",
-            value: "frame-ancestors *",
+            value:
+              "frame-ancestors 'self' https://divinesam.space https://www.divinesam.space https://*.divinesam.space http://localhost:3000 http://localhost:3001",
           },
         ],
       },

@@ -102,6 +102,7 @@ export interface FluidMorphingIslandProps {
   surface?: IslandSurfaceId;
   spring?: IslandSpringId;
   simulateError?: boolean;
+  errorCycle?: number | null;
   stateOverride?: { id: number; state: IslandState } | null;
   onStateChange?: (state: IslandState) => void;
   compact?: boolean;
@@ -111,6 +112,7 @@ export function FluidMorphingIsland({
   surface = "obsidian",
   spring = "bouncy",
   simulateError = false,
+  errorCycle = null,
   stateOverride = null,
   onStateChange,
   compact = false,
@@ -122,12 +124,15 @@ export function FluidMorphingIsland({
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const forceSuccessRef = useRef(false);
+  const deployAttemptRef = useRef(0);
+  const errorCycleRef = useRef(errorCycle);
   const simulateErrorRef = useRef(simulateError);
   const lastOverrideIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     simulateErrorRef.current = simulateError;
-  }, [simulateError]);
+    errorCycleRef.current = errorCycle;
+  }, [simulateError, errorCycle]);
 
   const springTransition = ISLAND_SPRINGS[spring].transition;
   const isPorcelain = surface === "porcelain";
@@ -176,8 +181,15 @@ export function FluidMorphingIsland({
       if (t < 1) {
         rafId = window.requestAnimationFrame(tick);
       } else {
+        const cycle = errorCycleRef.current;
+        const cycleFailure =
+          typeof cycle === "number" &&
+          cycle > 0 &&
+          deployAttemptRef.current > 0 &&
+          deployAttemptRef.current % cycle === 0;
         const shouldFail =
-          simulateErrorRef.current && !forceSuccessRef.current;
+          !forceSuccessRef.current &&
+          (simulateErrorRef.current || cycleFailure);
         forceSuccessRef.current = false;
         transitionTo(shouldFail ? "error" : "success");
       }
@@ -216,19 +228,19 @@ export function FluidMorphingIsland({
   const shellStyle = isPorcelain
     ? {
         backgroundColor: "#FFFFFF",
-        color: "#111114",
-        border: "1px solid rgba(15, 23, 42, 0.08)",
+        color: "#0F172A",
+        border: "1px solid rgba(15, 23, 42, 0.14)",
         borderRadius: 24,
         boxShadow:
-          "inset 0 1px 0 rgba(255,255,255,0.9), 0 20px 44px -12px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06)",
+          "inset 0 1px 0 rgba(255,255,255,0.95), 0 20px 44px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.08)",
       }
     : {
         backgroundColor: "#111114",
         color: "#FFFFFF",
-        border: "1px solid rgba(255,255,255,0.08)",
+        border: "1px solid rgba(255,255,255,0.16)",
         borderRadius: 24,
         boxShadow:
-          "inset 0 1px 0 rgba(255,255,255,0.14), 0 20px 44px -12px rgba(15, 23, 42, 0.28), 0 4px 12px -2px rgba(15, 23, 42, 0.14)",
+          "inset 0 1px 0 rgba(255,255,255,0.18), 0 20px 44px -12px rgba(15, 23, 42, 0.34), 0 4px 12px -2px rgba(15, 23, 42, 0.18)",
       };
 
   const isInteractiveRoot = state === "idle" || state === "success";
@@ -371,8 +383,8 @@ export function FluidMorphingIsland({
                 <span
                   className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-medium ${
                     isPorcelain
-                      ? "bg-black/[0.06] text-neutral-600"
-                      : "bg-white/[0.08] text-white/75"
+                      ? "bg-black/[0.07] text-neutral-800"
+                      : "bg-white/[0.12] text-white/90"
                   }`}
                 >
                   main
@@ -398,7 +410,7 @@ export function FluidMorphingIsland({
                   </div>
                   <div
                     className={`text-[12px] ${
-                      isPorcelain ? "text-neutral-500" : "text-white/55"
+                      isPorcelain ? "text-neutral-600" : "text-white/78"
                     }`}
                   >
                     3 bundles · 4 edge regions
@@ -415,8 +427,8 @@ export function FluidMorphingIsland({
                     }}
                     className={`cursor-pointer rounded-xl px-3 py-2 text-[12.5px] font-medium transition-colors ${
                       isPorcelain
-                        ? "bg-black/[0.05] text-neutral-700 hover:bg-black/[0.08]"
-                        : "bg-white/[0.08] text-white/80 hover:bg-white/[0.13]"
+                        ? "bg-black/[0.06] text-neutral-800 hover:bg-black/[0.1]"
+                        : "bg-white/[0.10] text-white/90 hover:bg-white/[0.16]"
                     }`}
                   >
                     Cancel
@@ -427,6 +439,7 @@ export function FluidMorphingIsland({
                     onClick={(e) => {
                       e.stopPropagation();
                       forceSuccessRef.current = false;
+                      deployAttemptRef.current += 1;
                       transitionTo("syncing");
                     }}
                     className={`cursor-pointer rounded-xl px-3 py-2 text-[12.5px] font-medium transition-transform active:scale-[0.97] ${
@@ -457,7 +470,7 @@ export function FluidMorphingIsland({
                 </span>
                 <span
                   className={`min-w-[34px] text-right font-mono text-[12px] font-medium tabular-nums ${
-                    isPorcelain ? "text-neutral-500" : "text-white/70"
+                    isPorcelain ? "text-neutral-600" : "text-white/82"
                   }`}
                 >
                   {progress}%
@@ -544,7 +557,7 @@ export function FluidMorphingIsland({
                   </svg>
                   <span
                     className={`text-[13.5px] font-medium tracking-[-0.015em] ${
-                      isPorcelain ? "text-rose-600" : "text-rose-300"
+                      isPorcelain ? "text-rose-700" : "text-rose-300"
                     }`}
                   >
                     Build failed
@@ -561,8 +574,8 @@ export function FluidMorphingIsland({
                   }}
                   className={`cursor-pointer rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     isPorcelain
-                      ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
-                      : "bg-white/[0.12] text-white hover:bg-white/[0.18]"
+                      ? "bg-rose-100/80 text-rose-800 hover:bg-rose-200/80"
+                      : "bg-white/[0.14] text-white hover:bg-white/[0.2]"
                   }`}
                 >
                   Retry

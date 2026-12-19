@@ -65,7 +65,7 @@ export function LabShell({ experiment, experiments }: LabShellProps) {
       <div className="pointer-events-auto flex items-center gap-2">
         <Link
           href="/"
-          className="flex items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/88 px-3.5 py-1.5 text-[13px] font-medium tracking-[-0.01em] text-neutral-700 shadow-[0_8px_20px_-8px_rgba(15,23,42,0.12)] backdrop-blur-md transition-colors hover:bg-white hover:text-neutral-900"
+          className="flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/94 px-3.5 py-2 text-[13px] font-medium tracking-[-0.01em] text-neutral-700 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.22),0_0_0_1px_rgba(255,255,255,0.2)] backdrop-blur-md transition-colors hover:bg-white hover:text-neutral-900"
         >
           <span aria-hidden="true">←</span>
           <span>Lab</span>
@@ -77,7 +77,7 @@ export function LabShell({ experiment, experiments }: LabShellProps) {
             onClick={() => {
               if (experiments.length > 1) setMenuOpen((prev) => !prev);
             }}
-            className={`flex items-center gap-2 rounded-full border border-black/[0.06] bg-white/88 px-3.5 py-1.5 text-[13px] font-medium tracking-[-0.01em] text-neutral-900 shadow-[0_8px_20px_-8px_rgba(15,23,42,0.12)] backdrop-blur-md ${
+            className={`flex items-center gap-2 rounded-full border border-black/[0.08] bg-white/94 px-3.5 py-2 text-[13px] font-medium tracking-[-0.01em] text-neutral-900 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.22),0_0_0_1px_rgba(255,255,255,0.2)] backdrop-blur-md ${
               experiments.length > 1
                 ? "cursor-pointer hover:bg-white"
                 : "cursor-default"
@@ -145,7 +145,7 @@ export function LabShell({ experiment, experiments }: LabShellProps) {
         <button
           type="button"
           onClick={handleCopyEmbed}
-          className="flex cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/88 px-3.5 py-1.5 text-[13px] font-medium tracking-[-0.01em] text-neutral-800 shadow-[0_8px_20px_-8px_rgba(15,23,42,0.12)] backdrop-blur-md transition-colors hover:bg-white hover:text-neutral-950"
+          className="flex cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/94 px-3.5 py-2 text-[13px] font-medium tracking-[-0.01em] text-neutral-800 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.22),0_0_0_1px_rgba(255,255,255,0.2)] backdrop-blur-md transition-colors hover:bg-white hover:text-neutral-950"
         >
           <AnimatePresence mode="wait" initial={false}>
             {copied ? (

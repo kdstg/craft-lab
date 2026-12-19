@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import {
+  getEmbedStageStyle,
+  parseEmbedStage,
+  type EmbedStageId,
+} from "@/lib/embed-stage";
 import {
   FluidMorphingIsland,
   ISLAND_SPRINGS,
@@ -42,19 +47,67 @@ export default function FluidMorphingIslandExperiment({
   } | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
 
+  const [embedSurface, setEmbedSurface] = useState<IslandSurfaceId>("obsidian");
+  const [embedSpring, setEmbedSpring] = useState<IslandSpringId>("bouncy");
+  const [embedErrorCycle, setEmbedErrorCycle] = useState<number | null>(null);
+  const [embedStage, setEmbedStage] = useState<EmbedStageId | null>(null);
+
   const isLab = mode === "lab";
+  const isEmbed = mode === "embed";
   const isPreview = mode === "preview";
+
+  useEffect(() => {
+    if (!isEmbed || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const surfaceParam = params.get("surface");
+    const springParam = params.get("spring");
+    const stageParam = parseEmbedStage(params.get("stage"));
+    const cycleParam = Number.parseInt(params.get("errorCycle") ?? "", 10);
+
+    const raf = window.requestAnimationFrame(() => {
+      if (surfaceParam === "obsidian" || surfaceParam === "porcelain") {
+        setEmbedSurface(surfaceParam);
+      } else if (surfaceParam === "alabaster") {
+        setEmbedSurface("porcelain");
+      }
+      if (springParam === "bouncy" || springParam === "crisp") {
+        setEmbedSpring(springParam);
+      }
+      if (stageParam) {
+        setEmbedStage(stageParam);
+      }
+      if (Number.isFinite(cycleParam) && cycleParam > 0) {
+        setEmbedErrorCycle(cycleParam);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEmbed]);
 
   const jumpToState = (next: IslandState) => {
     setStateOverride((prev) => ({ id: (prev?.id ?? 0) + 1, state: next }));
   };
 
+  const isDarkStage =
+    isEmbed && (embedStage === "dark" || embedSurface === "porcelain");
+
   return (
-    <div className="relative flex h-full w-full items-center justify-center">
+    <div
+      data-dark-stage={isDarkStage ? "true" : undefined}
+      className="relative flex h-full w-full items-center justify-center transition-colors duration-300"
+      style={
+        isEmbed
+          ? (getEmbedStageStyle(embedStage) ??
+            (embedSurface === "porcelain"
+              ? getEmbedStageStyle("dark")
+              : undefined))
+          : undefined
+      }
+    >
       <FluidMorphingIsland
-        surface={isLab ? surface : "obsidian"}
-        spring={isLab ? spring : "bouncy"}
+        surface={isLab ? surface : isEmbed ? embedSurface : "obsidian"}
+        spring={isLab ? spring : isEmbed ? embedSpring : "bouncy"}
         simulateError={isLab ? simulateError : false}
+        errorCycle={isEmbed ? embedErrorCycle : null}
         stateOverride={isLab ? stateOverride : null}
         onStateChange={isLab ? setActiveState : undefined}
         compact={isPreview}

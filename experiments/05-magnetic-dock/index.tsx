@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import {
+  getEmbedStageStyle,
+  parseEmbedStage,
+  type EmbedStageId,
+} from "@/lib/embed-stage";
 import {
   DOCK_MAGNIFICATIONS,
   DOCK_SPRINGS,
@@ -30,15 +35,55 @@ export default function MagneticDockExperiment({
   const [spring, setSpring] = useState<DockSpringId>("bouncy");
   const [controlsOpen, setControlsOpen] = useState(false);
 
+  const [embedMag, setEmbedMag] = useState<DockMagId>("playful");
+  const [embedSurface, setEmbedSurface] = useState<DockSurfaceId>("porcelain");
+  const [embedSpring, setEmbedSpring] = useState<DockSpringId>("bouncy");
+  const [embedStage, setEmbedStage] = useState<EmbedStageId | null>(null);
+
   const isLab = mode === "lab";
+  const isEmbed = mode === "embed";
   const isPreview = mode === "preview";
 
+  useEffect(() => {
+    if (!isEmbed || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const surfaceParam = params.get("surface");
+    const magParam = params.get("mag");
+    const springParam = params.get("spring");
+    const stageParam = parseEmbedStage(params.get("stage"));
+
+    const raf = window.requestAnimationFrame(() => {
+      if (surfaceParam === "porcelain" || surfaceParam === "obsidian") {
+        setEmbedSurface(surfaceParam);
+      } else if (surfaceParam === "alabaster") {
+        setEmbedSurface("porcelain");
+      }
+      if (
+        magParam === "subtle" ||
+        magParam === "playful" ||
+        magParam === "dramatic"
+      ) {
+        setEmbedMag(magParam);
+      }
+      if (springParam === "bouncy" || springParam === "smooth") {
+        setEmbedSpring(springParam);
+      }
+      if (stageParam) {
+        setEmbedStage(stageParam);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEmbed]);
+
   return (
-    <div className="relative flex h-full w-full items-center justify-center">
+    <div
+      className="relative flex h-full w-full items-center justify-center transition-colors duration-300"
+      style={isEmbed ? getEmbedStageStyle(embedStage) : undefined}
+    >
       <MagneticDock
-        magnification={isLab ? magnification : "playful"}
-        surface={isLab ? surface : "porcelain"}
-        spring={isLab ? spring : "bouncy"}
+        magnification={isLab ? magnification : isEmbed ? embedMag : "playful"}
+        surface={isLab ? surface : isEmbed ? embedSurface : "porcelain"}
+        spring={isLab ? spring : isEmbed ? embedSpring : "bouncy"}
         compact={isPreview}
       />
 

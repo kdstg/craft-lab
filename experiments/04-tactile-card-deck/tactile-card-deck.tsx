@@ -20,6 +20,7 @@ import {
 
 export type DeckLayoutId = "cascade" | "fanned";
 export type DeckSpringId = "bouncy" | "snappy";
+export type DeckSurfaceId = "alabaster" | "obsidian";
 
 export const DECK_SPRINGS: Record<
   DeckSpringId,
@@ -125,19 +126,19 @@ function CardArtwork({ card }: { card: CardMeta }) {
       {/* Refined dark bottom gradient scrim */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"
       />
 
       {/* Crisp 1px inner edge rim */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-[23px]"
-        style={{ boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.18)" }}
+        style={{ boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.22)" }}
       />
 
       {/* Minimal editorial bottom corner typography */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between px-5 pb-4 font-mono text-[11px] font-medium tracking-[0.08em] text-white/90">
-        <span className="tabular-nums text-white/75">{card.indexLabel}</span>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between px-5 pb-4 font-mono text-[11px] font-medium tracking-[0.08em] text-white">
+        <span className="tabular-nums text-white/90">{card.indexLabel}</span>
         <span>{card.title}</span>
       </div>
     </div>
@@ -149,6 +150,7 @@ interface DeckCardItemProps {
   depth: number;
   total: number;
   layoutMode: DeckLayoutId;
+  surface: DeckSurfaceId;
   springTransition: Transition;
   dragX: MotionValue<number>;
   dragY: MotionValue<number>;
@@ -166,6 +168,7 @@ function DeckCardItem({
   depth,
   total,
   layoutMode,
+  surface,
   springTransition,
   dragX,
   dragY,
@@ -234,7 +237,10 @@ function DeckCardItem({
           rotateX: tiltX,
           rotateY: tiltY,
           transformStyle: "preserve-3d",
-          border: "1px solid rgba(15, 23, 42, 0.12)",
+          border:
+            surface === "obsidian"
+              ? "1px solid rgba(255, 255, 255, 0.22)"
+              : "1px solid rgba(15, 23, 42, 0.14)",
           boxShadow: cardShadow,
         }}
         initial={false}
@@ -259,7 +265,10 @@ function DeckCardItem({
         y: liveY,
         scale: liveScale,
         rotate: liveRotate,
-        border: "1px solid rgba(15, 23, 42, 0.12)",
+        border:
+          surface === "obsidian"
+            ? "1px solid rgba(255, 255, 255, 0.18)"
+            : "1px solid rgba(15, 23, 42, 0.14)",
         boxShadow: cardShadow,
       }}
       initial={false}
@@ -276,6 +285,7 @@ function DeckCardItem({
 export interface TactileCardDeckProps {
   layoutMode?: DeckLayoutId;
   spring?: DeckSpringId;
+  surface?: DeckSurfaceId;
   resetSignal?: number;
   compact?: boolean;
 }
@@ -283,6 +293,7 @@ export interface TactileCardDeckProps {
 export function TactileCardDeck({
   layoutMode = "cascade",
   spring = "bouncy",
+  surface = "alabaster",
   resetSignal = 0,
   compact = false,
 }: TactileCardDeckProps) {
@@ -404,6 +415,7 @@ export function TactileCardDeck({
                   depth={depth}
                   total={deck.length}
                   layoutMode={layoutMode}
+                  surface={surface}
                   springTransition={springTransition}
                   dragX={dragX}
                   dragY={dragY}
@@ -418,11 +430,20 @@ export function TactileCardDeck({
 
         {/* Compact Navigation Pill Below Stack */}
         <div
-          className="mt-7 flex items-center gap-2.5 rounded-full border border-black/[0.06] px-2.5 py-1.5 backdrop-blur-md"
+          className={`mt-7 flex items-center gap-2.5 rounded-full px-2.5 py-1.5 backdrop-blur-md ${
+            surface === "obsidian"
+              ? "border border-white/18"
+              : "border border-black/[0.12]"
+          }`}
           style={{
-            backgroundColor: "rgba(255, 255, 255, 0.88)",
+            backgroundColor:
+              surface === "obsidian"
+                ? "rgba(20, 22, 29, 0.94)"
+                : "rgba(255, 255, 255, 0.96)",
             boxShadow:
-              "0 8px 20px -8px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.05)",
+              surface === "obsidian"
+                ? "inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 26px -10px rgba(0, 0, 0, 0.45)"
+                : "inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 8px 20px -8px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.08)",
           }}
         >
           <button
@@ -430,7 +451,11 @@ export function TactileCardDeck({
             data-exp-deck-prev
             aria-label="Previous card"
             onClick={pullBottomToTop}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-neutral-600 transition-colors hover:bg-black/[0.05] hover:text-neutral-950"
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors ${
+              surface === "obsidian"
+                ? "text-white/85 hover:bg-white/[0.12] hover:text-white"
+                : "text-neutral-700 hover:bg-black/[0.06] hover:text-neutral-950"
+            }`}
           >
             <svg
               width={14}
@@ -447,7 +472,11 @@ export function TactileCardDeck({
             </svg>
           </button>
 
-          <span className="min-w-[46px] text-center font-mono text-[11.5px] font-medium tabular-nums text-neutral-700">
+          <span
+            className={`min-w-[46px] text-center font-mono text-[11.5px] font-medium tabular-nums ${
+              surface === "obsidian" ? "text-white" : "text-neutral-900"
+            }`}
+          >
             {String(activeIndexNum).padStart(2, "0")} / 04
           </span>
 
@@ -456,7 +485,11 @@ export function TactileCardDeck({
             data-exp-deck-next
             aria-label="Next card"
             onClick={() => flingTopToBack(1)}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-neutral-600 transition-colors hover:bg-black/[0.05] hover:text-neutral-950"
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors ${
+              surface === "obsidian"
+                ? "text-white/85 hover:bg-white/[0.12] hover:text-white"
+                : "text-neutral-700 hover:bg-black/[0.06] hover:text-neutral-950"
+            }`}
           >
             <svg
               width={14}
